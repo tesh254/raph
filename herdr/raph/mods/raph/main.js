@@ -96,7 +96,7 @@ export default class Raph extends View {
       try {
         const res = await exec("raph", args, { cwd: context.cwd, on: context.on, timeout });
         if (res.code !== 0) throw new Error(res.stderr.trim() || `Raph exited with code ${res.code}.`);
-        this.busy = false;
+        this.busy = false; this.error = "";
         if (this.context()?.key !== context.key) { this.contextKey = ""; cx.notify(); return; }
         this.load(cx);
       } catch (error) { this.busy = false; this.error = String(error.message ?? error); cx.notify(); }

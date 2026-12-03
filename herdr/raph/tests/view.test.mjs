@@ -45,9 +45,14 @@ const Raph = module.namespace.default;
 test('all interaction views render and an explicit share targets an idle same-space agent', async () => {
   const view = new Raph(); view.init({}, cx); view.render();
   view.contextKey = view.context().key;
-  view.detail = { node: {id:'m1', name:'Memory', content:'text'}, scope_type:'shared', scope_id:'team', memory_key:'key' };
+  const memory = { node: {id:'m1', name:'Memory', content:'text'}, scope_type:'shared', scope_id:'team', memory_key:'key' };
   view.actionKey = view.context().key;
-  for (const mode of ['list','detail','edit','confirm','share']) { view.mode = mode; assert.doesNotThrow(() => view.render()); }
+  for (const tab of ['Memory', 'Handoffs', 'Repositories']) {
+    view.tab = tab;
+    view.detail = tab === 'Repositories' ? { path: '/repo' } : (tab === 'Memory' ? memory : { id: 'd1', name: 'Handoff', content: 'text' });
+    for (const mode of ['list','detail','edit','confirm','share']) { view.mode = mode; assert.doesNotThrow(() => view.render()); }
+  }
+  view.tab = 'Memory'; view.detail = memory; view.mode = 'list'; view.render();
   assert.ok(clicks.has('raph-agent-0'));
   clicks.get('raph-agent-0')(null, cx);
   await Promise.all(tasks);
@@ -56,7 +61,7 @@ test('all interaction views render and an explicit share targets an idle same-sp
   assert.equal(view.mode, 'detail');
 });
 
-test('changed space prevents an edit from writing', () => {
+test('changed space prevents a delete from running', () => {
   const view = new Raph(); view.init({}, cx); view.actionKey = 'different';
   fake.execCalls.length = 0;
   view.runCommand(['mem','rm','danger'], cx);

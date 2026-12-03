@@ -66,7 +66,11 @@ func currentLayout(home, command string) (string, bool, error) {
 	cmd := exec.CommandContext(ctx, command, "status")
 	cmd.Env = append(os.Environ(), "HERDR_APP_HOME="+home)
 	out, err := cmd.Output()
-	if err == nil {
+	// A successful status command means Herdr is running, even when it does
+	// not include the layout name in its response; the layout then comes from
+	// shared.json below.
+	running := err == nil
+	if running {
 		var v struct {
 			Layout string `json:"layout"`
 		}
@@ -84,7 +88,7 @@ func currentLayout(home, command string) (string, bool, error) {
 	if err = json.Unmarshal(data, &v); err != nil || v.Layout == "" {
 		return "", false, fmt.Errorf("cannot determine current Herdr layout from shared.json")
 	}
-	return v.Layout, false, nil
+	return v.Layout, running, nil
 }
 func validName(n string) bool {
 	return n != "" && n != "." && n != ".." && filepath.Base(n) == n && !strings.ContainsAny(n, `/\\`)
@@ -365,6 +369,7 @@ func Setup(opt Options) (Result, error) {
 	}
 	wanted := manifest{Files: map[string]string{}}
 	payload := map[string][]byte{}
+	previous := map[string][]byte{}
 	modChanged := false
 	for _, name := range files {
 		data, e := raphmod.Files.ReadFile("mods/raph/" + name)
@@ -379,12 +384,14 @@ func Setup(opt Options) (Result, error) {
 		}
 		existing, e := os.ReadFile(dst)
 		if errors.Is(e, os.ErrNotExist) {
+			previous[name] = nil
 			modChanged = true
 			continue
 		}
 		if e != nil {
 			return Result{}, e
 		}
+		previous[name] = existing
 		if bytes.Equal(existing, data) {
 			continue
 		}
@@ -483,33 +490,58 @@ func Setup(opt Options) (Result, error) {
 			return Result{}, err
 		}
 	}
+	// The mod payloads and install record are committed before the layout. If
+	// any later commit step fails, restore the previous mod state so a partial
+	// install cannot linger and make the next upgrade report Raph's own files
+	// as local changes.
+	rollback := func() {
+		for _, name := range files {
+			dst := filepath.Join(dir, name)
+			if previous[name] == nil {
+				_ = os.Remove(dst)
+				continue
+			}
+			_ = writeAtomic(dst, previous[name])
+		}
+		if md == nil {
+			_ = os.Remove(markerPath)
+			return
+		}
+		_ = writeAtomic(markerPath, md)
+	}
+	fail := func(err error) (Result, error) {
+		if modChanged {
+			rollback()
+		}
+		return Result{}, err
+	}
 	if modChanged {
 		for _, name := range []string{"model.js", "mod.json", "main.js"} {
 			if err = writeAtomic(filepath.Join(dir, name), payload[name]); err != nil {
-				return Result{}, err
+				return fail(err)
 			}
 		}
 	}
 	if modChanged || recordChanged {
 		b, _ := json.MarshalIndent(wanted, "", "  ")
 		if err = writeAtomic(markerPath, append(b, '\n')); err != nil {
-			return Result{}, err
+			return fail(err)
 		}
 	}
 	if changed {
 		current, e := os.ReadFile(path)
 		if e != nil {
-			return Result{}, e
+			return fail(e)
 		}
 		if !bytes.Equal(current, original) {
-			return Result{}, fmt.Errorf("layout changed while installing the mod; retry")
+			return fail(fmt.Errorf("layout changed while installing the mod; retry"))
 		}
 		b, e := json.MarshalIndent(tree, "", "  ")
 		if e != nil {
-			return Result{}, e
+			return fail(e)
 		}
 		if err = writeAtomic(path, append(b, '\n')); err != nil {
-			return Result{}, err
+			return fail(err)
 		}
 	}
 	return result, nil

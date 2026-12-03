@@ -131,6 +131,7 @@ func newHerdrCmd() *cobra.Command {
 	var dryRun bool
 	setup := &cobra.Command{
 		Use: "setup", Short: "Install or update Raph in the current Herdr layout",
+		Args: cobra.NoArgs,
 		Long: "Install the bundled Raph mod and add its button and panel to the current Herdr layout. Preserves unrelated layout nodes and refuses to overwrite locally modified mod files. A shipped layout is cloned using Herdr before editing.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			result, err := herdrsetup.Setup(herdrsetup.Options{DryRun: dryRun})
