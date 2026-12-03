@@ -5,6 +5,7 @@
 - Port the OpenCode workflow plugin to the v2 server API and preserve locally modified plugin files during setup. The plugin requires OpenCode v2; OpenCode v1 cannot load it. A plugin conflict is reported for that agent only; the other agents are still configured.
 - Add a Herdr panel to browse and manage memories, handoffs, and synchronized repositories, and send saved context to an idle agent in the same space.
 - Honor the shared `--format` resolution (explicit flag, `RAPH_FORMAT`/`RAPH_JSON`, or piped stdout) for `raph sync --status` JSON output; the default terminal output stays text.
+- Write the OpenCode MCP entry in the v2 configuration shape (`mcp.servers.raph`) and pin its command to the installing binary's absolute path, so `raph update` — which replaces the binary in place — keeps OpenCode launching the current build. A v1-era entry placed directly under `mcp` is migrated away.
 - Add `raph herdr setup` to install or update the Raph mod in the active Herdr layout while preserving other mods, with a dry run and conflict checks.
 
 ## Unreleased (target: v0.9.1)

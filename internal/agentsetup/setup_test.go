@@ -12,18 +12,13 @@ import (
 )
 
 func opencodeServerValue() map[string]any {
-	return map[string]any{
-		"type":    "local",
-		"command": []string{"raph", "start"},
-		"enabled": true,
-		"timeout": 30000,
-	}
+	return opencodeServer(raphCommandPath())
 }
 
 func TestUpsertJSONServerWritesOpencodeEntryWithTimeout(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "opencode.json")
 
-	changed, err := upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", "mcp", "raph", opencodeServerValue(), false)
+	changed, err := upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", []string{"mcp", "servers"}, "raph", opencodeServerValue(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,19 +34,79 @@ func TestUpsertJSONServerWritesOpencodeEntryWithTimeout(t *testing.T) {
 	if err := json.Unmarshal(data, &root); err != nil {
 		t.Fatal(err)
 	}
-	server, _ := root["mcp"].(map[string]any)["raph"].(map[string]any)
+	server, _ := root["mcp"].(map[string]any)["servers"].(map[string]any)["raph"].(map[string]any)
 	if server == nil {
-		t.Fatalf("expected mcp.raph entry, got %s", data)
+		t.Fatalf("expected mcp.servers.raph entry, got %s", data)
 	}
-	if server["timeout"] != float64(30000) {
-		t.Fatalf("expected timeout 30000 in opencode entry, got %v", server["timeout"])
+	command, _ := server["command"].([]any)
+	if len(command) != 2 || command[0] != raphCommandPath() || command[1] != "start" {
+		t.Fatalf("expected command pinned to the running binary, got %v", server["command"])
+	}
+	timeout, _ := server["timeout"].(map[string]any)
+	if timeout["startup"] != float64(30000) {
+		t.Fatalf("expected timeout.startup 30000 in opencode entry, got %v", server["timeout"])
+	}
+	if _, stale := root["mcp"].(map[string]any)["raph"]; stale {
+		t.Fatalf("expected no v1-era entry directly under mcp, got %s", data)
+	}
+}
+
+func TestUpsertJSONServerMigratesV1Entry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "opencode.json")
+	v1 := `{"$schema":"https://opencode.ai/config.json","mcp":{"raph":{"type":"local","command":["raph","start"],"enabled":true},"other":{"type":"remote","url":"https://example.com/mcp"}}}`
+	if err := os.WriteFile(path, []byte(v1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	changed, err := upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", []string{"mcp", "servers"}, "raph", opencodeServerValue(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("expected the v1 entry to be migrated")
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(data, &root); err != nil {
+		t.Fatal(err)
+	}
+	mcp := root["mcp"].(map[string]any)
+	if _, stale := mcp["raph"]; stale {
+		t.Fatalf("expected the v1 mcp.raph entry removed, got %s", data)
+	}
+	server, _ := mcp["servers"].(map[string]any)["raph"].(map[string]any)
+	if server == nil {
+		t.Fatalf("expected mcp.servers.raph installed, got %s", data)
+	}
+	timeout, _ := server["timeout"].(map[string]any)
+	if timeout["startup"] != float64(30000) {
+		t.Fatalf("expected timeout.startup 30000 in opencode entry, got %v", server["timeout"])
+	}
+	if _, ok := server["enabled"]; ok {
+		t.Fatalf("expected v1 enabled field dropped, got %v", server)
+	}
+	if _, ok := mcp["other"]; !ok {
+		t.Fatalf("expected unrelated mcp.other entry preserved, got %s", data)
+	}
+
+	// The migrated config is stable on a repeat upsert.
+	changed, err = upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", []string{"mcp", "servers"}, "raph", opencodeServerValue(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed {
+		t.Fatal("expected the migrated entry to be idempotent")
 	}
 }
 
 func TestUpsertJSONServerIsIdempotent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "opencode.json")
 
-	if _, err := upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", "mcp", "raph", opencodeServerValue(), false); err != nil {
+	if _, err := upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", []string{"mcp", "servers"}, "raph", opencodeServerValue(), false); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(path)
@@ -59,7 +114,7 @@ func TestUpsertJSONServerIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	changed, err := upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", "mcp", "raph", opencodeServerValue(), false)
+	changed, err := upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", []string{"mcp", "servers"}, "raph", opencodeServerValue(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +137,7 @@ func TestUpsertJSONServerPreservesExistingConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", "mcp", "raph", opencodeServerValue(), false); err != nil {
+	if _, err := upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", []string{"mcp", "servers"}, "raph", opencodeServerValue(), false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -101,15 +156,16 @@ func TestUpsertJSONServerPreservesExistingConfig(t *testing.T) {
 	if _, ok := mcp["other"]; !ok {
 		t.Fatalf("expected existing mcp.other entry preserved, got %s", data)
 	}
-	if _, ok := mcp["raph"]; !ok {
-		t.Fatalf("expected mcp.raph entry added, got %s", data)
+	servers, _ := mcp["servers"].(map[string]any)
+	if _, ok := servers["raph"]; !ok {
+		t.Fatalf("expected mcp.servers.raph entry added, got %s", data)
 	}
 }
 
 func TestUpsertJSONServerDryRunDoesNotWrite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "opencode.json")
 
-	changed, err := upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", "mcp", "raph", opencodeServerValue(), true)
+	changed, err := upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", []string{"mcp", "servers"}, "raph", opencodeServerValue(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,42 +177,13 @@ func TestUpsertJSONServerDryRunDoesNotWrite(t *testing.T) {
 	}
 }
 
-func TestUpsertJSONServerUpdatesOutdatedEntry(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "opencode.json")
-	outdated := `{"$schema":"https://opencode.ai/config.json","mcp":{"raph":{"type":"local","command":["raph","start"],"enabled":true}}}`
-	if err := os.WriteFile(path, []byte(outdated), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	changed, err := upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", "mcp", "raph", opencodeServerValue(), false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !changed {
-		t.Fatal("expected an entry missing timeout to be rewritten")
-	}
-
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var root map[string]any
-	if err := json.Unmarshal(data, &root); err != nil {
-		t.Fatal(err)
-	}
-	server, _ := root["mcp"].(map[string]any)["raph"].(map[string]any)
-	if server["timeout"] != float64(30000) {
-		t.Fatalf("expected outdated entry upgraded with timeout, got %v", server)
-	}
-}
-
 func TestUpsertJSONServerRejectsCorruptConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "opencode.json")
 	if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", "mcp", "raph", opencodeServerValue(), false); err == nil {
+	if _, err := upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", []string{"mcp", "servers"}, "raph", opencodeServerValue(), false); err == nil {
 		t.Fatal("expected corrupt config to surface a parse error, not be overwritten")
 	}
 	data, err := os.ReadFile(path)

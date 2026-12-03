@@ -97,6 +97,36 @@ type agentSpec struct {
 	PluginSource     []byte
 }
 
+// raphCommandPath returns the command OpenCode should launch for the Raph MCP
+// server: the absolute path of the raph binary performing the setup. `raph
+// update` replaces that binary in place, so the pinned path keeps launching
+// the newest build — unlike a bare `raph`, which resolves through OpenCode's
+// own PATH and can still land on an older install that cannot serve the v2
+// plugin.
+func raphCommandPath() string {
+	if self, err := os.Executable(); err == nil {
+		return self
+	}
+	if found, err := exec.LookPath("raph"); err == nil {
+		return found
+	}
+	return "raph"
+}
+
+// opencodeServer returns the desired OpenCode v2 MCP server entry for raph.
+// v2 places server names under mcp.servers, uses `disabled` (default false,
+// so omitted) instead of v1's `enabled`, and takes a per-server timeout
+// object. The startup timeout is pinned explicitly so a default change
+// cannot reintroduce the handshake failures a cold raph start can hit while
+// brain.db is contended.
+func opencodeServer(commandPath string) map[string]any {
+	return map[string]any{
+		"type":    "local",
+		"command": []string{commandPath, "start"},
+		"timeout": map[string]any{"startup": 30000},
+	}
+}
+
 func Setup(opts Options) (Result, error) {
 	root := strings.TrimSpace(opts.Root)
 	if root == "" {
@@ -111,7 +141,8 @@ func Setup(opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	verbose.Printf("agents mcp setup root=%s scope=%s dryRun=%t", absRoot, scope, opts.DryRun)
+	commandPath := raphCommandPath()
+	verbose.Printf("agents mcp setup root=%s scope=%s dryRun=%t command=%s", absRoot, scope, opts.DryRun, commandPath)
 
 	specs := []agentSpec{
 		{
@@ -139,16 +170,8 @@ func Setup(opts Options) (Result, error) {
 			},
 			PluginSource: opencodePluginSource,
 			Write: func(path string, dryRun bool) (bool, error) {
-				return upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", "mcp", "raph", map[string]any{
-					"type":    "local",
-					"command": []string{"raph", "start"},
-					"enabled": true,
-					// opencode gives local servers 5000ms (its default) to
-					// finish the MCP handshake and tool discovery; a cold
-					// raph start can exceed that when brain.db is contended,
-					// so give it room.
-					"timeout": 30000,
-				}, dryRun)
+				return upsertJSONServer(path, "$schema", "https://opencode.ai/config.json",
+					[]string{"mcp", "servers"}, "raph", opencodeServer(commandPath), dryRun)
 			},
 		},
 		{
@@ -161,7 +184,7 @@ func Setup(opts Options) (Result, error) {
 			// mcpServers key the project .mcp.json uses.
 			GlobalConfigPath: homeConfigPath(".claude.json"),
 			Write: func(path string, dryRun bool) (bool, error) {
-				return upsertJSONServer(path, "", "", "mcpServers", "raph", map[string]any{
+				return upsertJSONServer(path, "", "", []string{"mcpServers"}, "raph", map[string]any{
 					"type":    "stdio",
 					"command": "raph",
 					"args":    []string{"start"},
@@ -188,7 +211,7 @@ func Setup(opts Options) (Result, error) {
 			},
 			GlobalConfigPath: homeConfigPath(".cursor", "mcp.json"),
 			Write: func(path string, dryRun bool) (bool, error) {
-				return upsertJSONServer(path, "", "", "mcpServers", "raph", map[string]any{
+				return upsertJSONServer(path, "", "", []string{"mcpServers"}, "raph", map[string]any{
 					"type":    "stdio",
 					"command": "raph",
 					"args":    []string{"start"},
@@ -204,7 +227,7 @@ func Setup(opts Options) (Result, error) {
 			},
 			GlobalConfigPath: homeConfigPath(".pi", "mcp.json"),
 			Write: func(path string, dryRun bool) (bool, error) {
-				return upsertJSONServer(path, "", "", "mcpServers", "raph", map[string]any{
+				return upsertJSONServer(path, "", "", []string{"mcpServers"}, "raph", map[string]any{
 					"type":    "stdio",
 					"command": "raph",
 					"args":    []string{"start"},
@@ -356,7 +379,13 @@ func writeFileIfChanged(path string, content []byte, dryRun bool, previous ...[]
 	return true, nil
 }
 
-func upsertJSONServer(path string, schemaKey string, schemaValue string, containerKey string, serverName string, serverValue map[string]any, dryRun bool) (bool, error) {
+// upsertJSONServer writes serverValue under the container path (for example
+// ["mcp", "servers"] or ["mcpServers"]) in the JSON file at path. When the
+// container is nested, a same-named entry directly under the first container
+// key is a v1-era placement and is removed, so the v2 entry fully replaces
+// it. Directories are created only when a write is certain, so dry runs and
+// no-op runs leave the filesystem untouched.
+func upsertJSONServer(path string, schemaKey string, schemaValue string, containerPath []string, serverName string, serverValue map[string]any, dryRun bool) (bool, error) {
 	// Round-trip the desired value through JSON so the DeepEqual below compares
 	// like with like: values parsed from disk are map[string]any/[]any/float64,
 	// while literals here carry Go types ([]string, int). Without this the
@@ -384,15 +413,29 @@ func upsertJSONServer(path string, schemaKey string, schemaValue string, contain
 		}
 	}
 
-	container, _ := root[containerKey].(map[string]any)
-	if container == nil {
-		container = map[string]any{}
-		root[containerKey] = container
-		changed = true
+	current := root
+	for i, key := range containerPath {
+		// Migrate a v1-era entry (server names placed directly under the
+		// first container key) out of the way before installing the v2 one.
+		if i == 0 && len(containerPath) > 1 {
+			if parent, ok := current[key].(map[string]any); ok {
+				if _, stale := parent[serverName]; stale {
+					delete(parent, serverName)
+					changed = true
+				}
+			}
+		}
+		child, _ := current[key].(map[string]any)
+		if child == nil {
+			child = map[string]any{}
+			current[key] = child
+			changed = true
+		}
+		current = child
 	}
 
-	if existing, ok := container[serverName]; !ok || !reflect.DeepEqual(existing, serverValue) {
-		container[serverName] = serverValue
+	if existing, ok := current[serverName]; !ok || !reflect.DeepEqual(existing, serverValue) {
+		current[serverName] = serverValue
 		changed = true
 	}
 

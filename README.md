@@ -75,6 +75,13 @@ provides the `raph_workflow` tool with memory and handoff guidance. The v2
 plugin API is incompatible with OpenCode v1. Setup preserves a locally modified
 plugin file and reports a conflict; move it aside before retrying.
 
+The OpenCode MCP entry is written in the v2 configuration shape
+(`mcp.servers.raph`), replacing any v1-era entry placed directly under `mcp`.
+Its command pins the absolute path of the raph binary that ran the setup;
+`raph update` replaces that binary in place, so OpenCode keeps launching the
+current build instead of whatever `raph` resolves to on PATH — which can still
+be an older install that cannot serve the v2 plugin.
+
 Run `raph herdr setup --dry-run` to preview adding the Raph panel to your
 current Herdr layout, then `raph herdr setup` to install or update it. The
 command preserves other mods and custom layout nodes; see `herdr/raph/README.md`
