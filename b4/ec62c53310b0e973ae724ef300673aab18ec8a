@@ -1,0 +1,37 @@
+herdr/raph/embed.go
+  s_18f902ca262096::t_378b56c9d2b9d0 1-7
+CHANGELOG.md
+  s_18f902ca262096::t_bf745b44cd8870 8
+herdr/raph/README.md
+  s_18f902ca262096::t_bf745b44cd8870 14,16,18-20,23-25,27
+internal/herdrsetup/setup.go
+  s_18f902ca262096::t_378b56c9d2b9d0 1-4,18,20-22,24-25,38-40,52,62-63,92
+  s_18f902ca262096::t_b4588016ed130b 122-124,126-128,150-152,442-447
+  s_18f902ca262096::t_75599ec34908bb 120-121,125,129-131,149,153,420,441
+  s_18f902ca262096::t_6928921848338d 5-17,19,23,26-37,41-51,53-61,64-91,93-119,132-148,154-419,421-440,448-457
+cmd/raph/main.go
+  s_18f902ca262096::t_831e4b9ad627e1 138-140,142-144,146-158
+  s_18f902ca262096::t_a30094f6b1a1be 25,113,130-137,141,145,159-164
+internal/herdrsetup/setup_test.go
+  s_18f902ca262096::t_5792c431f4e085 1-169
+CONTRIBUTING.md
+  s_18f902ca262096::t_bf745b44cd8870 108-109
+README.md
+  s_18f902ca262096::t_bf745b44cd8870 78-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "b4ec62c53310b0e973ae724ef300673aab18ec8a",
+  "prompts": {},
+  "sessions": {
+    "s_18f902ca262096": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d56-6034-7393-be1b-e6709491f8a8",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "tesh254 <ewachira254@gmail.com>"
+    }
+  }
+}
