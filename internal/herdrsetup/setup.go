@@ -457,9 +457,15 @@ func Setup(opt Options) (Result, error) {
 			out, e := cmd.CombinedOutput()
 			cancel()
 			if e == nil {
+				// A retry may have settled on a different name than the
+				// preview; report the layout Herdr actually created.
+				result.TargetLayout = target
 				break
 			}
-			if attempt == 4 {
+			// Only a failure that mentions the target name is plausibly a
+			// name collision; any other Herdr failure returns immediately
+			// instead of burning the remaining attempts on it.
+			if attempt == 4 || !strings.Contains(strings.ToLower(string(out)), strings.ToLower(target)) {
 				return Result{}, fmt.Errorf("clone Herdr layout: %w: %s", e, strings.TrimSpace(string(out)))
 			}
 			target, candidate, e = freeCloneCandidate(home, layout, candidate+1)

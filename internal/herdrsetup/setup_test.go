@@ -117,6 +117,11 @@ func TestSetupRejectsModifiedModWithoutChangingLayout(t *testing.T) {
 }
 func TestDryRunPreviewsShippedLayoutWithoutHerdr(t *testing.T) {
 	h := testHome(t, "main")
+	layout := filepath.Join(h, "layouts", "main.json")
+	before, err := os.ReadFile(layout)
+	if err != nil {
+		t.Fatal(err)
+	}
 	res, e := setup(t, h, true)
 	if e != nil {
 		t.Fatalf("expected dry run preview for a shipped layout, got %v", e)
@@ -126,6 +131,10 @@ func TestDryRunPreviewsShippedLayoutWithoutHerdr(t *testing.T) {
 	}
 	if res.TargetLayout != "main-raph" {
 		t.Fatalf("expected main-raph target, got %q", res.TargetLayout)
+	}
+	after, _ := os.ReadFile(layout)
+	if string(before) != string(after) {
+		t.Fatal("dry run changed layout")
 	}
 	if _, err := os.Stat(filepath.Join(h, "mods")); !os.IsNotExist(err) {
 		t.Fatal("dry run created files")

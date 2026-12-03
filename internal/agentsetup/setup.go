@@ -74,6 +74,7 @@ type Outcome struct {
 	ConfigPath string
 	PluginPath string
 	Changed    bool
+	Skipped    bool
 	Message    string
 }
 
@@ -238,15 +239,20 @@ func Setup(opts Options) (Result, error) {
 				}
 			}
 			// Detect a conflicting plugin before changing this agent's MCP
-			// config. The conflict is recorded as this agent's outcome so the
-			// remaining agents still receive their MCP entries.
+			// config. A user-modified plugin conflicts for this agent alone,
+			// so the remaining agents still receive their MCP entries; other
+			// failures (unreadable path, permissions) abort the run.
 			if _, pluginErr := writeFileIfChanged(pluginPath, spec.PluginSource, true, legacyOpencodePluginSources...); pluginErr != nil {
+				if !errors.Is(pluginErr, errPluginConflict) {
+					return Result{}, fmt.Errorf("%s plugin: %w", spec.Name, pluginErr)
+				}
 				result.Outcomes = append(result.Outcomes, Outcome{
 					Name:       spec.Name,
 					Binary:     binaryPath,
 					Installed:  installed,
 					ConfigPath: configPath,
 					PluginPath: pluginPath,
+					Skipped:    true,
 					Message:    "skipped: " + pluginErr.Error(),
 				})
 				continue
@@ -308,12 +314,16 @@ func opencodeGlobalDir() (string, error) {
 	return filepath.Join(home, ".config", "opencode"), nil
 }
 
+// errPluginConflict marks a managed plugin file that a user modified. Setup
+// reports it as a skipped agent and continues with the remaining agents.
+var errPluginConflict = errors.New("has local changes; preserve it and remove or rename it before installing the Raph plugin")
+
 // writeFileIfChanged writes content to path unless the file already matches.
 // A file with different bytes is treated as a user modification and reported
-// as an error, unless the bytes match one of the optional previous variants —
-// files an earlier release of this installer shipped — which are upgraded in
-// place. Directories are created only when a write is certain, so dry runs
-// and no-op runs leave the filesystem untouched.
+// as errPluginConflict, unless the bytes match one of the optional previous
+// variants — files an earlier release of this installer shipped — which are
+// upgraded in place. Directories are created only when a write is certain, so
+// dry runs and no-op runs leave the filesystem untouched.
 func writeFileIfChanged(path string, content []byte, dryRun bool, previous ...[]byte) (bool, error) {
 	existing, err := os.ReadFile(path)
 	if err == nil && bytes.Equal(existing, content) {
@@ -328,7 +338,7 @@ func writeFileIfChanged(path string, content []byte, dryRun bool, previous ...[]
 			}
 		}
 		if !managed {
-			return false, fmt.Errorf("%s has local changes; preserve it and remove or rename it before installing the Raph plugin", path)
+			return false, fmt.Errorf("%s %w", path, errPluginConflict)
 		}
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {

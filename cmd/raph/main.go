@@ -1827,6 +1827,9 @@ func newAgentsCmd() *cobra.Command {
 				if outcome.Changed {
 					change = "updated"
 				}
+				if outcome.Skipped {
+					change = "skipped"
+				}
 				fmt.Fprintf(cmd.OutOrStdout(), "%s: %s (%s) -> %s\n", outcome.Name, status, change, outcome.ConfigPath)
 				if outcome.PluginPath != "" {
 					fmt.Fprintf(cmd.OutOrStdout(), "  plugin -> %s\n", outcome.PluginPath)

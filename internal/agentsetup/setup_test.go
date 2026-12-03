@@ -2,6 +2,8 @@ package agentsetup
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -531,6 +533,28 @@ func TestRepositoryOpencodePluginMatchesEmbeddedSource(t *testing.T) {
 	}
 }
 
+// TestLegacyPluginVariantsArePinned pins the byte content of every previously
+// shipped plugin variant. writeFileIfChanged recognizes existing installs only
+// by exact bytes, so an accidental edit to one of these files — a formatter
+// pass or an API rename — would silently turn managed upgrades into conflicts.
+func TestLegacyPluginVariantsArePinned(t *testing.T) {
+	pinned := map[string]string{
+		"opencode_plugin_v05.ts": "ff3d930776bbc409e27f4c9c2289329f13fe90a33388e5dd0ab16ff7f5184cb1",
+		"opencode_plugin_v07.ts": "8ca8fc98af95625cd6fd66da6304bb7785e1b9843190c616e63cd40893387326",
+		"opencode_plugin_v09.ts": "22b7736f6a80c13d687d5150fec08a13c9edb2dcc5865552051d30cd901c2e46",
+	}
+	for name, want := range pinned {
+		data, err := os.ReadFile(filepath.Join(".", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(data)
+		if got := hex.EncodeToString(sum[:]); got != want {
+			t.Fatalf("%s changed (sha256 %s); previously shipped plugin bytes must stay pinned, add a new variant instead", name, got)
+		}
+	}
+}
+
 func TestPluginConflictSkipsOnlyOpencode(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, ".opencode", "plugins", "raph.ts")
@@ -559,8 +583,8 @@ func TestPluginConflictSkipsOnlyOpencode(t *testing.T) {
 	if opencode == nil || !strings.Contains(opencode.Message, "local changes") {
 		t.Fatalf("expected opencode outcome to report the conflict, got %+v", opencode)
 	}
-	if opencode.Changed {
-		t.Fatal("expected opencode outcome unchanged")
+	if opencode.Changed || !opencode.Skipped {
+		t.Fatalf("expected opencode outcome skipped and unchanged, got %+v", opencode)
 	}
 	if others != 4 {
 		t.Fatalf("expected 4 remaining agent outcomes, got %d", others)
