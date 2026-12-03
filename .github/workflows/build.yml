@@ -38,6 +38,11 @@ jobs:
       - name: Race test
         run: go test -race ./...
 
+      - name: Herdr panel tests
+        run: |
+          go build -o "${RUNNER_TEMP}/raph" ./cmd/raph
+          RAPH_TEST_BIN="${RUNNER_TEMP}/raph" node --test --experimental-vm-modules herdr/raph/tests/*.test.mjs
+
   build-smoke:
     needs: test
     strategy:
