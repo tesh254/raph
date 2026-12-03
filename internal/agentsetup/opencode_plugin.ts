@@ -23,7 +23,7 @@ export default Plugin.define({
         if (event.tool !== "bash") return
         const command = (event.input as { command?: unknown } | undefined)?.command
         if (typeof command !== "string") return
-        const observed = command.match(/(?:^|[\s;&|(])raph (start|init|sync)(?![\w-])/)
+        const observed = command.match(/(?:^|[\s;&|(\/])raph (start|init|sync)(?![\w-])/)
         if (observed) console.log(`raph plugin: observed raph ${observed[1]}`)
       })
     }
