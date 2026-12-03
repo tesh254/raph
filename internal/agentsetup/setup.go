@@ -112,7 +112,8 @@ type agentSpec struct {
 // the last resort.
 func raphCommandPath() string {
 	var candidates []string
-	if invoked := os.Args[0]; invoked != "" {
+	if len(os.Args) > 0 && os.Args[0] != "" {
+		invoked := os.Args[0]
 		if filepath.IsAbs(invoked) || strings.ContainsRune(invoked, '/') || strings.ContainsRune(invoked, filepath.Separator) {
 			if abs, err := filepath.Abs(invoked); err == nil {
 				candidates = append(candidates, abs)

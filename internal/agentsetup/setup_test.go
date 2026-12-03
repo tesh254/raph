@@ -21,7 +21,7 @@ func TestRaphCommandPathResolves(t *testing.T) {
 		t.Fatal("expected a non-empty command path")
 	}
 	if path == "raph" {
-		return // PATH fallback; nothing to verify on disk.
+		t.Skip("no raph binary on PATH; nothing to verify on disk")
 	}
 	if inTempDir(path) {
 		t.Fatalf("expected a non-temporary binary path, got %q", path)
