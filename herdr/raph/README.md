@@ -11,18 +11,17 @@ Enter a search and press Enter or select Refresh. Memory edits preserve their st
 
 The panel uses CLI operations and does not yet expose every Raph feature: graph exploration, memory history, imports/exports, and agent setup remain available through Raph's CLI, MCP, and Studio. Handoffs support project and global scope; shared scope applies to memories.
 
-## Install
+## Install or update
 
-Read your Herdr app's `AGENTS.md` first. Copy `mods/raph` to your Herdr app's `mods/raph` directory (normally `~/.config/herdr-app/mods/raph`). Preserve any existing mod of that name. Check the copy with `herdr-app check ~/.config/herdr-app/mods/raph`.
+With the Raph version containing this mod installed, preview and then apply:
 
-Add these nodes to a **copy** of your current layout, preserving all other nodes and settings. Put the button next to the tab bar and the panel alongside the work area:
-
-```json
-{ "id": "raph-toggle", "type": "block", "content": { "mod": "raph", "props": { "role": "toggle" } }, "size": { "px": 80 } }
+```sh
+raph herdr setup --dry-run
+raph herdr setup
 ```
 
-```json
-{ "id": "raph-panel", "type": "column", "children": [{ "id": "raph", "type": "block", "content": { "mod": "raph" } }], "size": { "px": 400 }, "min": 320, "max": 720 }
-```
+The command adds the Raph button and panel to the current layout alongside existing mods. It updates only files owned by the Raph mod and leaves unrelated files and layout nodes in place. Running it again is safe. If a Raph file has local changes or a layout ID belongs to another component, the command stops and reports the conflict. Preserve your edits before resolving it.
 
-Switch to the copied layout. The button toggles the panel without changing spaces. To remove it, remove only these two nodes from your custom layout and remove the Raph mod directory after verifying it is the copy you installed. Herdr's built-in layouts are replaced on restart, so never edit them directly.
+Herdr's own layouts are replaced on startup. When one is active, the command uses Herdr to clone it and switches to the copy before adding Raph. Herdr must be running for that case. A custom layout stays selected. The command needs a supported tab bar and work-area row; if it cannot find them, it leaves the layout alone and reports the problem. `HERDR_APP_HOME` selects an alternative Herdr home.
+
+To remove the mod manually, remove only the `raph-toggle` and `raph-panel` nodes from your custom layout and remove `mods/raph` after verifying it is the Raph installation. Never edit Herdr's built-in layouts directly.

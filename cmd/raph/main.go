@@ -22,6 +22,7 @@ import (
 	"raph/internal/crawler"
 	"raph/internal/db"
 	"raph/internal/exporter"
+	"raph/internal/herdrsetup"
 	"raph/internal/indexer"
 	"raph/internal/knowledge"
 	serverpkg "raph/internal/mcp"
@@ -109,6 +110,7 @@ func newRootCmd() *cobra.Command {
 	rootCmd.AddCommand(newStudioCmd())
 	rootCmd.AddCommand(newSyncCmd())
 	rootCmd.AddCommand(newAgentsCmd())
+	rootCmd.AddCommand(newHerdrCmd())
 	rootCmd.AddCommand(newClearCmd())
 	rootCmd.AddCommand(newConfigCmd())
 	rootCmd.AddCommand(newUpdateCmd())
@@ -123,6 +125,43 @@ func newRootCmd() *cobra.Command {
 		},
 	})
 	return rootCmd
+}
+
+func newHerdrCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "herdr", Short: "Install or update the Raph panel in Herdr"}
+	var dryRun bool
+	setup := &cobra.Command{
+		Use: "setup", Short: "Install or update Raph in the current Herdr layout",
+		Long: "Install the bundled Raph mod and add its button and panel to the current Herdr layout. Preserves unrelated layout nodes and refuses to overwrite locally modified mod files. A shipped layout is cloned using Herdr before editing.",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			result, err := herdrsetup.Setup(herdrsetup.Options{DryRun: dryRun})
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			if dryRun {
+				fmt.Fprintln(out, "Preview only; no files or layouts changed.")
+			}
+			fmt.Fprintf(out, "Herdr home: %s\nCurrent layout: %s\n", result.Home, result.Layout)
+			if result.Clone {
+				fmt.Fprintf(out, "Clone and switch to: %s\n", result.TargetLayout)
+			}
+			if result.ModChanged {
+				fmt.Fprintln(out, "Raph mod: install or update")
+			} else {
+				fmt.Fprintln(out, "Raph mod: already current")
+			}
+			if result.LayoutChanged {
+				fmt.Fprintln(out, "Layout: add Raph button and panel")
+			} else {
+				fmt.Fprintln(out, "Layout: Raph button and panel already present")
+			}
+			return nil
+		},
+	}
+	setup.Flags().BoolVar(&dryRun, "dry-run", false, "Preview without changing Herdr files or layout")
+	cmd.AddCommand(setup)
+	return cmd
 }
 
 func newUpdateCmd() *cobra.Command {

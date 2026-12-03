@@ -5,6 +5,7 @@
 - Port the OpenCode workflow plugin to the v2 server API and preserve locally modified plugin files during setup.
 - Add a Herdr panel to browse and manage memories, handoffs, and synchronized repositories, and send saved context to an idle agent in the same space.
 - Support explicit JSON output for `raph sync --status` without changing its default text output.
+- Add `raph herdr setup` to install or update the Raph mod in the active Herdr layout while preserving other mods, with a dry run and conflict checks.
 
 ## Unreleased (target: v0.9.1)
 
