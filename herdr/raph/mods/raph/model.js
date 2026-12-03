@@ -28,6 +28,7 @@ export function saveArgs({ tab, scope, scopeID, cwd, title, content, item, key }
     return [...args, "--", content];
   }
   if (tab === "Handoffs") {
+    if (content === "-") throw new Error("Content '-' is read as stdin by the CLI; use different content or add a character.");
     if (item) return ["--quiet", "--format", "json", "doc", "update", "--title", title, "--", item.id, content];
     return ["--quiet", "--format", "json", "doc", "add", "--type", "handoff", "--scope", scope, "--path", cwd, "--title", title, "--key", required(key, "Key"), "--no-embeddings", "--", content];
   }

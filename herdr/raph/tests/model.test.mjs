@@ -15,7 +15,7 @@ test('editing memory preserves its identity, scope, and tags', () => {
   assert.equal(args[args.indexOf('--tag') + 1], 'keep');
   assert.equal(args.at(-1), '  line\nline  ');
 });
-test('new handoffs use distinct keys rather than replacing same-title documents', () => {
+test('handoff saves pass the provided key through and require one for new documents', () => {
   const args = saveArgs({ tab: 'Handoffs', scope: 'project', cwd: '/repo', title: 'Status', content: 'work', key: 'herdr/unique' });
   assert.equal(args[args.indexOf('--key') + 1], 'herdr/unique');
   assert.throws(() => saveArgs({ tab: 'Handoffs', scope: 'project', cwd: '/repo', title: 'Status', content: 'work' }), /Key/);
@@ -30,4 +30,7 @@ test('content is passed as a single positional argument', () => {
   const content = '$(touch /tmp/never)\n--help';
   const args = saveArgs({ tab: 'Handoffs', scope: 'project', cwd: '/repo', title: 'Status', content, item: { id: 'doc-1' } });
   assert.deepEqual(args.slice(-3), ['--', 'doc-1', content]);
+});
+test("handoff content '-' is rejected because the CLI reads it as stdin", () => {
+  assert.throws(() => saveArgs({ tab: 'Handoffs', scope: 'project', cwd: '/repo', title: 'Status', content: '-', key: 'herdr/one' }), /stdin/);
 });

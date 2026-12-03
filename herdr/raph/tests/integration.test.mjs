@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { listArgs, saveArgs, deleteArgs } from '../mods/raph/model.js';
 
-const bin = process.env.RAPH_TEST_BIN;
-test('panel commands create, edit, list and retire memory and handoffs', { skip: !bin }, () => {
+const bin = process.env.RAPH_TEST_BIN ? resolve(process.env.RAPH_TEST_BIN) : '';
+test('panel commands create, edit, list and retire memory and handoffs', { skip: !bin && !process.env.CI }, () => {
+  if (!bin) throw new Error('RAPH_TEST_BIN must be set in CI');
   const home = mkdtempSync(join(tmpdir(), 'raph-herdr-test-'));
   const cwd = join(home, 'project'); mkdirSync(cwd);
   const env = { ...process.env, HOME: home, RAPH_AUTO_UPDATE: '0' };

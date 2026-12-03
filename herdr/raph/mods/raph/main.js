@@ -39,7 +39,7 @@ export default class Raph extends View {
     cx.timer.every(2000, cx => {
       if (props()?.role === "toggle" || find(layout(), PANEL)?.hidden || this.busy) return;
       const context = this.context();
-      if (context && context.key !== this.contextKey) this.load(cx);
+      if (context && context.key !== this.contextKey && !["edit", "confirm", "share"].includes(this.mode)) this.load(cx);
     });
   }
   context() {
@@ -169,7 +169,7 @@ export default class Raph extends View {
     if (this.error) panel.child(div().text_color(t.blocked).child(this.error));
     return v_flex().size_full().bg(t.chrome).text_color(t.foreground).p(12).gap(10)
       .child(h_flex().items_center().child(div().font_semibold().text_size(15).child("□ Raph"))
-        .child(div().flex_1()).child(button("raph-refresh", "Refresh", (_e, cx) => { if (!this.busy) this.load(cx); })))
+        .child(div().flex_1()).child(button("raph-refresh", "Refresh", (_e, cx) => { if (!this.busy && !["edit", "confirm", "share"].includes(this.mode)) this.load(cx); })))
       .child(h_flex().gap(4).children(["Memory", "Handoffs", "Repositories"].map(tab =>
         button(`raph-${tab}`, tab, (_e, cx) => { if (!this.busy) { this.tab = tab; if (tab !== "Memory" && this.scope === "shared") this.scope = "project"; this.load(cx); } }, this.tab === tab))))
       .when(this.mode === "list" && this.tab !== "Repositories", el => el.child(h_flex().gap(4).items_center()

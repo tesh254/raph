@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -221,30 +220,30 @@ func newSyncCmd() *cobra.Command {
 					return err
 				}
 				verbose.Printf("status: running=%t pid=%d repositories=%d", running, pid, len(repositories))
-				if strings.EqualFold(outputFormatFlag, "json") {
-					type repositoryStatus struct {
-						Path         string `json:"path"`
-						NoEmbeddings bool   `json:"no_embeddings"`
-					}
-					items := make([]repositoryStatus, 0, len(repositories))
-					for _, repo := range repositories {
-						items = append(items, repositoryStatus{repo.Path, repo.NoEmbeddings})
-					}
-					return json.NewEncoder(out).Encode(struct {
-						Running      bool               `json:"running"`
-						PID          int                `json:"pid"`
-						Repositories []repositoryStatus `json:"repositories"`
-					}{running, pid, items})
+				type repositoryStatus struct {
+					Path         string `json:"path"`
+					NoEmbeddings bool   `json:"no_embeddings"`
 				}
-				if running {
-					fmt.Fprintf(out, "Sync worker running (pid %d)\n", pid)
-				} else {
-					fmt.Fprintln(out, "Sync worker stopped")
-				}
+				items := make([]repositoryStatus, 0, len(repositories))
 				for _, repo := range repositories {
-					fmt.Fprintf(out, "%s (embeddings=%t)\n", repo.Path, !repo.NoEmbeddings)
+					items = append(items, repositoryStatus{repo.Path, repo.NoEmbeddings})
 				}
-				return nil
+				statusOutput := struct {
+					Running      bool               `json:"running"`
+					PID          int                `json:"pid"`
+					Repositories []repositoryStatus `json:"repositories"`
+				}{running, pid, items}
+				return output.Print(out, resolveFormat(), statusOutput, func(w io.Writer) error {
+					if running {
+						fmt.Fprintf(w, "Sync worker running (pid %d)\n", pid)
+					} else {
+						fmt.Fprintln(w, "Sync worker stopped")
+					}
+					for _, repo := range repositories {
+						fmt.Fprintf(w, "%s (embeddings=%t)\n", repo.Path, !repo.NoEmbeddings)
+					}
+					return nil
+				})
 			}
 			if stop {
 				verbose.Printf("stopping sync worker")

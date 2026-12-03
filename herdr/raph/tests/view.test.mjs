@@ -20,13 +20,14 @@ const tasks = [];
 const cx = { notify() {}, timer: { every() {} }, spawn(fn) { const task = Promise.resolve().then(() => fn(cx)); tasks.push(task); return task; } };
 const context = vm.createContext({ console, Date, Math });
 const fake = {
+  execCalls: [],
   'gpui-kit': { View: class {}, div: element },
   'gpui-base': { h_flex: element, v_flex: element, Input: { new: element }, Textarea: { new: element }, InputState: { new: state }, TextareaState: { new: state } },
   'herdr': {
     agents: () => [{ address:'t1', space:'s1', status:'idle', program:{name:'Test agent'} }],
     spaces: () => [{active:true, id:'s1', folder:'/repo', machine:null}], focused: () => ({space:'s1', cwd:'/repo'}),
     layout: () => ({id:'root'}), props: () => ({}), theme: () => ({}), run: () => {},
-    exec: async () => ({code:0, stdout:'{"matches":[]}', stderr:''}),
+    exec: async (_bin, args) => { fake.execCalls.push(args); return {code:0, stdout:'{"matches":[]}', stderr:''} },
     hc: async args => { fake.sent = args; return {code:0, stderr:''}; },
   },
   './model.js': model,
@@ -57,7 +58,29 @@ test('all interaction views render and an explicit share targets an idle same-sp
 
 test('changed space prevents an edit from writing', () => {
   const view = new Raph(); view.init({}, cx); view.actionKey = 'different';
+  fake.execCalls.length = 0;
   view.runCommand(['mem','rm','danger'], cx);
   assert.match(view.error, /changed/);
   assert.equal(view.busy, false);
+  assert.equal(fake.execCalls.length, 0);
+});
+
+test('new handoff saves generate distinct keys', async () => {
+  const view = new Raph(); view.init({}, cx);
+  view.tab = 'Handoffs';
+  view.title = { value: () => 'Status', on: () => true };
+  view.content = { value: () => 'work', on: () => true };
+  view.contextKey = view.context().key;
+  view.actionKey = view.context().key;
+  fake.execCalls.length = 0;
+  view.save(cx);
+  await Promise.all(tasks.splice(0));
+  view.save(cx);
+  await Promise.all(tasks.splice(0));
+  const keyOf = args => args[args.indexOf('--key') + 1];
+  const first = keyOf(fake.execCalls[0]);
+  const second = keyOf(fake.execCalls[2]);
+  assert.match(first, /^herdr\//);
+  assert.match(second, /^herdr\//);
+  assert.notEqual(first, second);
 });

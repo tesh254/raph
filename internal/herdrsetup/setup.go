@@ -271,6 +271,31 @@ func writeAtomic(path string, data []byte) error {
 	return os.Rename(name, path)
 }
 
+// cloneCandidate returns the n-th candidate clone name for a shipped layout:
+// "<layout>-raph" for n == 0, then "<layout>-raph-2", "<layout>-raph-3", ...
+func cloneCandidate(layout string, n int) string {
+	base := layout + "-raph"
+	if n == 0 {
+		return base
+	}
+	return fmt.Sprintf("%s-%d", base, n+1)
+}
+
+// freeCloneCandidate returns the first candidate clone name at or after index
+// from whose layout file does not exist, along with that index.
+func freeCloneCandidate(home, layout string, from int) (string, int, error) {
+	for n := from; ; n++ {
+		name := cloneCandidate(layout, n)
+		_, e := os.Lstat(filepath.Join(home, "layouts", name+".json"))
+		if errors.Is(e, os.ErrNotExist) {
+			return name, n, nil
+		}
+		if e != nil {
+			return "", 0, e
+		}
+	}
+}
+
 // Setup installs or updates the bundled files and adds only Raph's layout nodes.
 func Setup(opt Options) (Result, error) {
 	home := opt.Home
@@ -309,19 +334,14 @@ func Setup(opt Options) (Result, error) {
 	}
 	clone := changed && (layout == "main" || layout == "terminals" || layout == "win98")
 	target := layout
+	var candidate int
 	if clone {
-		if !running {
+		if !running && !opt.DryRun {
 			return Result{}, fmt.Errorf("layout %q is shipped by Herdr; start Herdr so it can be safely cloned", layout)
 		}
-		base := layout + "-raph"
-		target = base
-		for i := 2; ; i++ {
-			if _, e := os.Lstat(filepath.Join(home, "layouts", target+".json")); errors.Is(e, os.ErrNotExist) {
-				break
-			} else if e != nil {
-				return Result{}, e
-			}
-			target = fmt.Sprintf("%s-%d", base, i)
+		target, candidate, err = freeCloneCandidate(home, layout, 0)
+		if err != nil {
+			return Result{}, err
 		}
 	}
 	dir := filepath.Join(home, "mods", "raph")
@@ -391,8 +411,26 @@ func Setup(opt Options) (Result, error) {
 		}
 		modChanged = true
 	}
+	// A stale record must be repaired even when every payload already matches
+	// the bundle: otherwise a later upgrade compares on-disk payloads against
+	// the outdated hashes and reports Raph's own files as local changes. This
+	// also covers a crashed upgrade whose payload writes landed but whose
+	// record write did not.
+	recordChanged := false
+	if old.Files != nil {
+		if len(old.Files) != len(wanted.Files) {
+			recordChanged = true
+		} else {
+			for name, want := range wanted.Files {
+				if old.Files[name] != want {
+					recordChanged = true
+					break
+				}
+			}
+		}
+	}
 	result := Result{Home: home, Layout: layout, TargetLayout: target, Clone: clone, ModChanged: modChanged, LayoutChanged: changed, DryRun: opt.DryRun}
-	if opt.DryRun || (!changed && !modChanged) {
+	if opt.DryRun || (!changed && !modChanged && !recordChanged) {
 		return result, nil
 	}
 	// Refuse to overwrite a layout changed since the preview was constructed.
@@ -407,14 +445,27 @@ func Setup(opt Options) (Result, error) {
 		return Result{}, fmt.Errorf("active Herdr layout changed while preparing the install; retry")
 	}
 	if clone {
-		arg, _ := json.Marshal(map[string]string{"name": layout, "as": target})
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, command, "do", "layout.clone", string(arg))
-		cmd.Env = append(os.Environ(), "HERDR_APP_HOME="+home)
-		out, e := cmd.CombinedOutput()
-		if e != nil {
-			return Result{}, fmt.Errorf("clone Herdr layout: %w: %s", e, strings.TrimSpace(string(out)))
+		// Herdr can know layout names that no longer have a layout file, so a
+		// name the file probe found free may still be rejected. Advance to the
+		// next candidate name and retry; attempts are bounded so a real error
+		// still surfaces instead of setup stalling on one target.
+		for attempt := 0; ; attempt++ {
+			arg, _ := json.Marshal(map[string]string{"name": layout, "as": target})
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			cmd := exec.CommandContext(ctx, command, "do", "layout.clone", string(arg))
+			cmd.Env = append(os.Environ(), "HERDR_APP_HOME="+home)
+			out, e := cmd.CombinedOutput()
+			cancel()
+			if e == nil {
+				break
+			}
+			if attempt == 4 {
+				return Result{}, fmt.Errorf("clone Herdr layout: %w: %s", e, strings.TrimSpace(string(out)))
+			}
+			target, candidate, e = freeCloneCandidate(home, layout, candidate+1)
+			if e != nil {
+				return Result{}, e
+			}
 		}
 		path = filepath.Join(home, "layouts", target+".json")
 		tree, original, err = readLayout(path)
@@ -432,6 +483,8 @@ func Setup(opt Options) (Result, error) {
 				return Result{}, err
 			}
 		}
+	}
+	if modChanged || recordChanged {
 		b, _ := json.MarshalIndent(wanted, "", "  ")
 		if err = writeAtomic(markerPath, append(b, '\n')); err != nil {
 			return Result{}, err

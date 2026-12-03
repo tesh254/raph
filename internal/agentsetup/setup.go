@@ -22,8 +22,22 @@ import (
 //go:embed opencode_plugin.ts
 var opencodePluginSource []byte
 
-//go:embed opencode_plugin_v1.ts
-var legacyOpencodePluginSource []byte
+// The files below are the plugin byte sequences that released raph builds
+// installed: v0.5.0-v0.6.0, v0.7.0-v0.8.0, and v0.9.0 respectively. A plugin
+// file matching one of them was written by a previous release, so it is
+// managed rather than user-modified, and setup upgrades it in place.
+//
+//go:embed opencode_plugin_v05.ts
+var opencodePluginSourceV05 []byte
+
+//go:embed opencode_plugin_v07.ts
+var opencodePluginSourceV07 []byte
+
+//go:embed opencode_plugin_v09.ts
+var opencodePluginSourceV09 []byte
+
+// legacyOpencodePluginSources lists every previously shipped plugin variant.
+var legacyOpencodePluginSources = [][]byte{opencodePluginSourceV05, opencodePluginSourceV07, opencodePluginSourceV09}
 
 const (
 	// ScopeGlobal installs the raph MCP entry into each agent's user-level
@@ -223,9 +237,19 @@ func Setup(opts Options) (Result, error) {
 					return Result{}, fmt.Errorf("%s global plugin path: %w", spec.Name, err)
 				}
 			}
-			// Detect a conflicting plugin before changing this agent's MCP config.
-			if _, pluginErr := writeFileIfChanged(pluginPath, spec.PluginSource, true); pluginErr != nil {
-				return Result{}, fmt.Errorf("%s plugin: %w", spec.Name, pluginErr)
+			// Detect a conflicting plugin before changing this agent's MCP
+			// config. The conflict is recorded as this agent's outcome so the
+			// remaining agents still receive their MCP entries.
+			if _, pluginErr := writeFileIfChanged(pluginPath, spec.PluginSource, true, legacyOpencodePluginSources...); pluginErr != nil {
+				result.Outcomes = append(result.Outcomes, Outcome{
+					Name:       spec.Name,
+					Binary:     binaryPath,
+					Installed:  installed,
+					ConfigPath: configPath,
+					PluginPath: pluginPath,
+					Message:    "skipped: " + pluginErr.Error(),
+				})
+				continue
 			}
 		}
 
@@ -236,7 +260,7 @@ func Setup(opts Options) (Result, error) {
 		}
 		if pluginPath != "" {
 			verbose.Printf("agent=%s pluginPath=%s", spec.Name, pluginPath)
-			pluginChanged, pluginErr := writeFileIfChanged(pluginPath, spec.PluginSource, opts.DryRun)
+			pluginChanged, pluginErr := writeFileIfChanged(pluginPath, spec.PluginSource, opts.DryRun, legacyOpencodePluginSources...)
 			if pluginErr != nil {
 				return Result{}, fmt.Errorf("%s plugin: %w", spec.Name, pluginErr)
 			}
@@ -285,15 +309,27 @@ func opencodeGlobalDir() (string, error) {
 }
 
 // writeFileIfChanged writes content to path unless the file already matches.
-// Directories are created only when a write is certain, so dry runs and
-// no-op runs leave the filesystem untouched.
-func writeFileIfChanged(path string, content []byte, dryRun bool) (bool, error) {
+// A file with different bytes is treated as a user modification and reported
+// as an error, unless the bytes match one of the optional previous variants —
+// files an earlier release of this installer shipped — which are upgraded in
+// place. Directories are created only when a write is certain, so dry runs
+// and no-op runs leave the filesystem untouched.
+func writeFileIfChanged(path string, content []byte, dryRun bool, previous ...[]byte) (bool, error) {
 	existing, err := os.ReadFile(path)
 	if err == nil && bytes.Equal(existing, content) {
 		return false, nil
 	}
-	if err == nil && !bytes.Equal(existing, legacyOpencodePluginSource) {
-		return false, fmt.Errorf("%s has local changes; preserve it and remove or rename it before installing the Raph plugin", path)
+	if err == nil {
+		managed := false
+		for _, prior := range previous {
+			if bytes.Equal(existing, prior) {
+				managed = true
+				break
+			}
+		}
+		if !managed {
+			return false, fmt.Errorf("%s has local changes; preserve it and remove or rename it before installing the Raph plugin", path)
+		}
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, fmt.Errorf("read %s: %w", path, err)

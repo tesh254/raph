@@ -458,8 +458,20 @@ func TestSetupInstallsOpencodePluginLocalScope(t *testing.T) {
 	if err := os.WriteFile(pluginPath, []byte("// local changes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Setup(Options{Root: root, Scope: ScopeLocal}); err == nil {
-		t.Fatal("expected conflict for user-modified plugin")
+	conflicted, err := Setup(Options{Root: root, Scope: ScopeLocal})
+	if err != nil {
+		t.Fatalf("expected setup to record the conflict per agent, got %v", err)
+	}
+	for _, outcome := range conflicted.Outcomes {
+		if outcome.Name != "opencode" {
+			continue
+		}
+		if outcome.Changed {
+			t.Fatal("expected opencode outcome unchanged on conflict")
+		}
+		if !strings.Contains(outcome.Message, "local changes") {
+			t.Fatalf("expected opencode outcome to report the conflict, got %q", outcome.Message)
+		}
 	}
 	data, err = os.ReadFile(pluginPath)
 	if err != nil || string(data) != "// local changes" {
@@ -484,17 +496,28 @@ func TestSetupInstallsOpencodePluginGlobalScope(t *testing.T) {
 }
 
 func TestOpencodePluginUpgradePreservesUserFiles(t *testing.T) {
+	// Every previously shipped variant upgrades in place.
+	for _, variant := range legacyOpencodePluginSources {
+		path := filepath.Join(t.TempDir(), "raph.ts")
+		if err := os.WriteFile(path, variant, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		changed, err := writeFileIfChanged(path, opencodePluginSource, false, legacyOpencodePluginSources...)
+		if err != nil || !changed {
+			t.Fatalf("upgrade: changed=%v err=%v", changed, err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(data, opencodePluginSource) {
+			t.Fatalf("upgrade content: %v", err)
+		}
+	}
+	// A genuinely user-modified plugin still conflicts.
 	path := filepath.Join(t.TempDir(), "raph.ts")
-	if err := os.WriteFile(path, legacyOpencodePluginSource, 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("// local changes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	changed, err := writeFileIfChanged(path, opencodePluginSource, false)
-	if err != nil || !changed {
-		t.Fatalf("upgrade: changed=%v err=%v", changed, err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(data, opencodePluginSource) {
-		t.Fatalf("upgrade content: %v", err)
+	if _, err := writeFileIfChanged(path, opencodePluginSource, false, legacyOpencodePluginSources...); err == nil {
+		t.Fatal("expected user-modified plugin to conflict")
 	}
 }
 
@@ -508,7 +531,7 @@ func TestRepositoryOpencodePluginMatchesEmbeddedSource(t *testing.T) {
 	}
 }
 
-func TestPluginConflictDoesNotWriteOpencodeConfig(t *testing.T) {
+func TestPluginConflictSkipsOnlyOpencode(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, ".opencode", "plugins", "raph.ts")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -517,11 +540,35 @@ func TestPluginConflictDoesNotWriteOpencodeConfig(t *testing.T) {
 	if err := os.WriteFile(path, []byte("custom plugin"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Setup(Options{Root: root, Scope: ScopeLocal}); err == nil {
-		t.Fatal("expected plugin conflict")
+	result, err := Setup(Options{Root: root, Scope: ScopeLocal})
+	if err != nil {
+		t.Fatalf("expected other agents to proceed despite the opencode conflict: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "opencode.json")); !os.IsNotExist(err) {
-		t.Fatalf("config written despite conflict: %v", err)
+		t.Fatalf("opencode config written despite conflict: %v", err)
+	}
+	var opencode *Outcome
+	others := 0
+	for i := range result.Outcomes {
+		if result.Outcomes[i].Name == "opencode" {
+			opencode = &result.Outcomes[i]
+		} else {
+			others++
+		}
+	}
+	if opencode == nil || !strings.Contains(opencode.Message, "local changes") {
+		t.Fatalf("expected opencode outcome to report the conflict, got %+v", opencode)
+	}
+	if opencode.Changed {
+		t.Fatal("expected opencode outcome unchanged")
+	}
+	if others != 4 {
+		t.Fatalf("expected 4 remaining agent outcomes, got %d", others)
+	}
+	for _, rel := range []string{".mcp.json", filepath.Join(".codex", "config.toml"), filepath.Join(".cursor", "mcp.json"), filepath.Join(".pi", "mcp.json")} {
+		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
+			t.Fatalf("expected %s written despite opencode conflict: %v", rel, err)
+		}
 	}
 }
 

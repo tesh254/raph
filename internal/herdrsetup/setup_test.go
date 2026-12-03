@@ -90,11 +90,17 @@ func TestSetupRejectsModifiedModWithoutChangingLayout(t *testing.T) {
 	if _, e := setup(t, h, false); e != nil {
 		t.Fatal(e)
 	}
+	// Restore the pre-install layout so the conflicting run has a pending
+	// layout change; this proves the layout is not written when the mod
+	// conflict is detected.
+	layout := filepath.Join(h, "layouts", "custom.json")
+	if e := os.WriteFile(layout, []byte(layoutFixture), 0644); e != nil {
+		t.Fatal(e)
+	}
 	p := filepath.Join(h, "mods", "raph", "main.js")
 	if e := os.WriteFile(p, []byte("local edit"), 0644); e != nil {
 		t.Fatal(e)
 	}
-	layout := filepath.Join(h, "layouts", "custom.json")
 	before, _ := os.ReadFile(layout)
 	_, e := setup(t, h, false)
 	if e == nil || !strings.Contains(e.Error(), "local changes") {
@@ -107,6 +113,69 @@ func TestSetupRejectsModifiedModWithoutChangingLayout(t *testing.T) {
 	v, _ := os.ReadFile(p)
 	if string(v) != "local edit" {
 		t.Fatal("modified mod overwritten")
+	}
+}
+func TestDryRunPreviewsShippedLayoutWithoutHerdr(t *testing.T) {
+	h := testHome(t, "main")
+	res, e := setup(t, h, true)
+	if e != nil {
+		t.Fatalf("expected dry run preview for a shipped layout, got %v", e)
+	}
+	if !res.Clone || !res.LayoutChanged || !res.ModChanged {
+		t.Fatalf("bad preview: %+v", res)
+	}
+	if res.TargetLayout != "main-raph" {
+		t.Fatalf("expected main-raph target, got %q", res.TargetLayout)
+	}
+	if _, err := os.Stat(filepath.Join(h, "mods")); !os.IsNotExist(err) {
+		t.Fatal("dry run created files")
+	}
+}
+func TestSetupRepairsStaleInstallRecord(t *testing.T) {
+	h := testHome(t, "custom")
+	if _, e := setup(t, h, false); e != nil {
+		t.Fatal(e)
+	}
+	// Simulate a crashed upgrade: payloads already match the bundle but the
+	// recorded manifest still hashes different content.
+	dir := filepath.Join(h, "mods", "raph")
+	stale := manifest{Files: map[string]string{"main.js": hash([]byte("stale")), "model.js": hash([]byte("stale")), "mod.json": hash([]byte("stale"))}}
+	data, e := json.Marshal(stale)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(filepath.Join(dir, marker), data, 0644); e != nil {
+		t.Fatal(e)
+	}
+	layout := filepath.Join(h, "layouts", "custom.json")
+	before, _ := os.ReadFile(layout)
+	res, e := setup(t, h, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if res.ModChanged || res.LayoutChanged {
+		t.Fatalf("expected only a record repair, got %+v", res)
+	}
+	rec, e := os.ReadFile(filepath.Join(dir, marker))
+	if e != nil {
+		t.Fatal(e)
+	}
+	var m manifest
+	if e = json.Unmarshal(rec, &m); e != nil {
+		t.Fatal(e)
+	}
+	for _, name := range files {
+		payloadData, e := os.ReadFile(filepath.Join(dir, name))
+		if e != nil {
+			t.Fatal(e)
+		}
+		if m.Files[name] != hash(payloadData) {
+			t.Fatalf("record for %s is still stale", name)
+		}
+	}
+	after, _ := os.ReadFile(layout)
+	if string(before) != string(after) {
+		t.Fatal("record repair rewrote layout")
 	}
 }
 func TestSetupRejectsForeignLayoutID(t *testing.T) {
