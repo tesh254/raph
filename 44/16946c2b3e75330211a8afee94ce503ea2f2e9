@@ -1,0 +1,33 @@
+docs/mcp-agents.html
+  s_99c96bb55ef7e4::t_a911fd6fd7946d 54-55
+README.md
+  s_99c96bb55ef7e4::t_a911fd6fd7946d 94-95
+cmd/raph/mcp_http_test.go
+  s_99c96bb55ef7e4::t_441b2d9926d0d2 6
+  s_99c96bb55ef7e4::t_39db76e74311d8 4-5,7-8,11,13,43-51,55,60-62,66-70,74-91,97-100,108,114-115
+  s_99c96bb55ef7e4::t_52d7e80386b527 52-54,56-59,63-65,71-73,92-96,101-107,109-113,116-126
+cmd/raph/main.go
+  s_99c96bb55ef7e4::t_a911fd6fd7946d 1551,1553,1566
+internal/mcp/server.go
+  s_99c96bb55ef7e4::t_52f997c3c7107a 483,500,529,557,574,589,614,660,676,691,706,717,730,756,771,793,811,861,886,905,920,935,956,994,1030,1061,1077
+CHANGELOG.md
+  s_99c96bb55ef7e4::t_a911fd6fd7946d 5-6,8
+CONTRIBUTING.md
+  s_99c96bb55ef7e4::t_a911fd6fd7946d 36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "4416946c2b3e75330211a8afee94ce503ea2f2e9",
+  "prompts": {},
+  "sessions": {
+    "s_99c96bb55ef7e4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d14-bc88-75b0-90f5-e19aa8c8dcb2",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "tesh254 <ewachira254@gmail.com>"
+    }
+  }
+}
