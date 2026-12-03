@@ -15,18 +15,16 @@ export default Plugin.define({
       })
     }
     // Port of the v1 tool.execute.before hook. Log only the matched Raph
-    // subcommand, never the full command line, which can hold secrets.
+    // subcommand, never the full command line, which can hold secrets. The
+    // match requires a command boundary before and after, so strings like
+    // `printf 'raph sync'` or `raph sync-status` are not reported.
     if (ctx.tool?.hook) {
       await ctx.tool.hook("execute.before", (event) => {
         if (event.tool !== "bash") return
         const command = (event.input as { command?: unknown } | undefined)?.command
         if (typeof command !== "string") return
-        for (const sub of ["raph start", "raph init", "raph sync"]) {
-          if (command.includes(sub)) {
-            console.log(`raph plugin: observed ${sub}`)
-            return
-          }
-        }
+        const observed = command.match(/(?:^|[\s;&|(])raph (start|init|sync)(?![\w-])/)
+        if (observed) console.log(`raph plugin: observed raph ${observed[1]}`)
       })
     }
     await ctx.tool.transform((editor) => {
