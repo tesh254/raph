@@ -33,12 +33,14 @@ Examples:
 - Include manual verification notes for UI, sync, or release-flow changes
 - Document user-facing command, MCP tool, schema, storage, or Studio behavior changes
 - Call out destructive operations, migrations, background workers, and network calls in the PR description
+- Update this file, `CHANGELOG.md`, and the relevant pages in `tesh254/raph-docs` for each feature branch PR. Coordinate the CLI and docs PRs when the feature lives in another repository.
 
 ## Review Checklist
 
 - `go test ./...` passes
 - `go build ./cmd/raph` passes
 - New MCP tools or arguments are documented in `README.md`
+- Stateless HTTP MCP changes cover request cancellation, local Host and Origin checks, and tool behavior over both transports
 - Database schema changes are backward compatible for existing `~/.raph/data/raph.db` files or include a migration path
 - Background workers shut down cleanly and avoid duplicate long-running processes
 - Networked features have bounded crawl/search limits and work without an embedding provider when possible

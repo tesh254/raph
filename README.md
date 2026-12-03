@@ -87,6 +87,18 @@ raph init --path . --no-embeddings
 raph start
 ```
 
+For local clients that support stateless Streamable HTTP, run
+`raph start --http-port 4546` and connect to `http://127.0.0.1:4546/mcp`.
+This binds only to IPv4 loopback, rejects browser Origin headers and untrusted
+Host headers, and has no authentication: other local processes can access it.
+Stop it with Ctrl-C. HTTP requests are stateless; the Raph database remains
+persistent. Existing agent setup continues to use stdio.
+
+The Lebro MCP boundary returns JSON text alongside structured results and
+normalizes handler failures to generic tool errors. Clients relying on the
+previous formatted text or detailed error messages must be updated. Building
+from source now requires Go 1.26 or later.
+
 Coding agents connected over MCP can use:
 
 - `store_memory`, `update_memory`, `deprecate_memory`, and memory lookup tools for durable scoped memory

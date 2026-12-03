@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,11 +18,14 @@ import (
 	"raph/internal/query"
 	"raph/internal/verbose"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/tesh254/lebro"
+	lebromcp "github.com/tesh254/lebro/mcp"
 )
 
 type MCPServerWrapper struct {
-	server *mcpsdk.Server
+	server *lebromcp.Server
 	store  db.GraphStore
 	config *config.Config
 }
@@ -311,10 +315,10 @@ Full tool map: call learn_raph.`
 
 func NewMCPServerWrapper(store db.GraphStore, cfg *config.Config) *MCPServerWrapper {
 	verbose.Printf("creating MCP server")
-	s := mcpsdk.NewServer(&mcpsdk.Implementation{
+	s := lebromcp.NewServer(lebromcp.ServerConfig{Implementation: &mcpsdk.Implementation{
 		Name:    "raph",
 		Version: "1.0.0",
-	}, &mcpsdk.ServerOptions{
+	},
 		// Sent to clients on initialize so agents learn the memory-first
 		// workflow — including that memories are updatable — without relying on
 		// an external prompt.
@@ -458,8 +462,50 @@ func renderLearnRaph(out LearnRaphOutput) string {
 	return b.String()
 }
 
+// exposeTool retains the typed application handlers while explicitly exposing
+// their inferred schemas through Lebro's MCP allow-list.
+func exposeTool[In, Out any](server *lebromcp.Server, tool *mcpsdk.Tool, handler func(context.Context, *mcpsdk.CallToolRequest, In) (*mcpsdk.CallToolResult, Out, error)) {
+	input, err := jsonschema.For[In](nil)
+	if err != nil {
+		panic(fmt.Errorf("tool %s input schema: %w", tool.Name, err))
+	}
+	output, err := jsonschema.For[Out](nil)
+	if err != nil {
+		panic(fmt.Errorf("tool %s output schema: %w", tool.Name, err))
+	}
+	inJSON, err := json.Marshal(input)
+	if err != nil {
+		panic(err)
+	}
+	outJSON, err := json.Marshal(output)
+	if err != nil {
+		panic(err)
+	}
+	err = server.ExposeToolAdapter(lebromcp.ToolAdapter{
+		Definition: lebro.ToolDefinition{ID: lebro.ToolID(tool.Name), Description: tool.Description, InputSchema: inJSON, OutputSchema: outJSON},
+		Execute: func(ctx context.Context, request lebro.ToolExecutionRequest) lebro.ToolExecutionResult {
+			var args In
+			if err := json.Unmarshal(request.Arguments, &args); err != nil {
+				return lebro.ToolExecutionResult{State: lebro.ToolExecutionInvalidInput, Err: err}
+			}
+			_, output, err := handler(ctx, nil, args)
+			if err != nil {
+				return lebro.ToolExecutionResult{State: lebro.ToolExecutionHandlerError, Err: err}
+			}
+			encoded, err := json.Marshal(output)
+			if err != nil {
+				return lebro.ToolExecutionResult{State: lebro.ToolExecutionInvalidOutput, Err: err}
+			}
+			return lebro.ToolExecutionResult{State: lebro.ToolExecutionSucceeded, Output: encoded}
+		},
+	})
+	if err != nil {
+		panic(fmt.Errorf("expose tool %s: %w", tool.Name, err))
+	}
+}
+
 func (m *MCPServerWrapper) registerTools() {
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "learn_raph",
 		Description: "Orientation to raph: the memory-first workflow and every tool grouped by purpose, with when to use each. Call this first if you're unsure which tool fits.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, LearnRaphOutput, error) {
@@ -472,7 +518,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderLearnRaph(out)), out, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "hybrid_semantic_search",
 		Description: "Queries semantic codebase components and documentation chunks using embeddings when configured, with keyword fallback.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args SemanticSearchArgs) (*mcpsdk.CallToolResult, SearchOutput, error) {
@@ -489,7 +535,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(output)), output, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "multi_query_search",
 		Description: "Executes multiple semantic-or-keyword searches in one call and returns matches grouped by query.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args MultiSearchArgs) (*mcpsdk.CallToolResult, MultiSearchOutput, error) {
@@ -518,7 +564,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(output)), output, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "best_vector_match",
 		Description: "Embeds one query and returns only the single closest indexed vector match. Requires a configured embedding provider.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args BestVectorMatchArgs) (*mcpsdk.CallToolResult, BestVectorMatchOutput, error) {
@@ -546,7 +592,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(output)), output, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "graph_neighbors",
 		Description: "Returns structural neighboring nodes and edges for a given graph node.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args NeighborArgs) (*mcpsdk.CallToolResult, NeighborOutput, error) {
@@ -563,7 +609,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(output)), output, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "graph_neighbors_cross_corpus",
 		Description: "Performs explicit semantic expansion from one node into similar nodes from other corpora or workspaces.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args struct {
@@ -578,7 +624,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(output)), output, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "store_memory",
 		Description: "Stores a new scoped memory record. Project scope can infer scope_id from the current workspace.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args StoreMemoryArgs) (*mcpsdk.CallToolResult, memory.StoreOutput, error) {
@@ -603,7 +649,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(output)), output, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "update_memory",
 		Description: "Updates the contents of an existing scoped memory and saves the previous version to revision history. Target it either by node_id (e.g. a node id from a search result) or by its immutable coordinates (scope_type + knowledge_type + memory_key).",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args UpdateMemoryArgs) (*mcpsdk.CallToolResult, memory.StoreOutput, error) {
@@ -649,7 +695,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(output)), output, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "deprecate_memory",
 		Description: "Marks a memory as deprecated or replaced while preserving its revision history.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args DeprecateMemoryArgs) (*mcpsdk.CallToolResult, db.MemoryRecord, error) {
@@ -665,7 +711,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(output)), output, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "search_project_knowledge",
 		Description: "Searches active project-scoped knowledge for the current workspace's project identity.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args SearchKnowledgeArgs) (*mcpsdk.CallToolResult, ScopedMemorySearchOutput, error) {
@@ -680,7 +726,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(output)), output, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "search_shared_knowledge",
 		Description: "Searches active shared knowledge for an explicit shared scope.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args SearchKnowledgeArgs) (*mcpsdk.CallToolResult, ScopedMemorySearchOutput, error) {
@@ -695,7 +741,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(output)), output, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "search_global_preferences",
 		Description: "Searches active global preference memories.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args SearchKnowledgeArgs) (*mcpsdk.CallToolResult, ScopedMemorySearchOutput, error) {
@@ -706,7 +752,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(output)), output, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "get_memory_history",
 		Description: "Returns revision history for a memory record.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args GetMemoryHistoryArgs) (*mcpsdk.CallToolResult, MemoryHistoryOutput, error) {
@@ -719,7 +765,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(output)), output, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "store_rule",
 		Description: "Stores or updates a rule the agent must follow, scoped globally (all work) or to the current project (this codebase).",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args StoreRuleArgs) (*mcpsdk.CallToolResult, memory.StoreOutput, error) {
@@ -745,7 +791,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(out)), out, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "list_rules",
 		Description: "Lists active rules for a scope. Use scope=global for rules affecting all work and scope=project for rules specific to the current codebase.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args ListRulesArgs) (*mcpsdk.CallToolResult, ScopedMemorySearchOutput, error) {
@@ -760,7 +806,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(out)), out, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "add_document",
 		Description: "Attaches a local document to the graph. Set doc_type to architecture (durable design), handoff (work transfer), reference (a fact to confirm against), or note. Chunked and linked so related material is one hop away.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args AddDocumentArgs) (*mcpsdk.CallToolResult, knowledge.Document, error) {
@@ -782,7 +828,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(doc)), doc, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "list_documents",
 		Description: "Lists local documents in a scope, optionally filtered by doc_type (architecture, handoff, reference, note) or status (fresh, stale, used).",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args ListDocumentsArgs) (*mcpsdk.CallToolResult, ListDocumentsOutput, error) {
@@ -800,7 +846,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(out)), out, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "read_document",
 		Description: "Reads a document with its chunks and related nodes. Provide id for a direct read, or query to resolve by search (a single match is read; multiple matches return candidates to pick from). Reading a handoff by id marks it used so the next agent knows the work is taken; a query-resolved read is a peek by default. Pass mark_used to override.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args ReadDocumentArgs) (*mcpsdk.CallToolResult, ReadDocumentOutput, error) {
@@ -875,7 +921,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(out)), out, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "update_document",
 		Description: "Updates a document's title/content/tags in place by id (handoff, architecture, reference, or note), preserving its scope, type, and lifecycle status. Re-chunks the content. Use this to revise a handoff rather than adding a duplicate.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args UpdateDocumentArgs) (*mcpsdk.CallToolResult, knowledge.Document, error) {
@@ -894,7 +940,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(doc)), doc, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "delete_document",
 		Description: "Permanently deletes a document by id (e.g. a handoff that is done or obsolete), along with its chunks. Only documents can be deleted through this tool.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args DeleteDocumentArgs) (*mcpsdk.CallToolResult, DeleteDocumentOutput, error) {
@@ -909,7 +955,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(out)), out, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "link_nodes",
 		Description: "Creates a relation edge between two graph nodes so related material can be reached via graph_neighbors instead of another search.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args LinkNodesArgs) (*mcpsdk.CallToolResult, LinkNodesOutput, error) {
@@ -924,7 +970,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(out)), out, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "crawl_url",
 		Description: "Fetches exactly one user-provided HTTP or HTTPS page, extracts readable content, creates chunks, and generates embeddings.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args CrawlURLArgs) (*mcpsdk.CallToolResult, CrawlURLOutput, error) {
@@ -945,7 +991,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(output)), output, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "crawl_website",
 		Description: "Crawls a website, retrieves information relevant to a question using semantic search or keyword fallback, and returns only compact excerpts.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args CrawlWebsiteArgs) (*mcpsdk.CallToolResult, CrawlWebsiteOutput, error) {
@@ -983,7 +1029,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(output)), output, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "index_codebase",
 		Description: "Indexes a local codebase into the graph. Defaults to the MCP server working directory and replaces that workspace's existing indexed nodes. The result's stats.scip_active lists languages resolved compiler-grade; stats.scip_suggestions lists languages that would gain go/types-level cross-file accuracy via an installable indexer — each entry has an agent_action command (e.g. `raph code-intel install python`). PROTOCOL: always ask the user for permission before running an install command; if they decline, tell them the command to run themselves and continue with the bundled resolver. Never install without explicit approval. After an approved install, re-run index_codebase to upgrade.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args IndexCodebaseArgs) (*mcpsdk.CallToolResult, IndexCodebaseOutput, error) {
@@ -1019,7 +1065,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(output)), output, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "search",
 		Description: "Search over the indexed graph (code, docs, knowledge) with familiar CLI ergonomics for agents that do not have this MCP server connected. Modes: auto (ranked keyword), literal (exact substring), regex (Go regexp), vector (semantic graph search). Filter by node type; scope to the current workspace or all.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args SearchArgs) (*mcpsdk.CallToolResult, query.Result, error) {
@@ -1050,7 +1096,7 @@ func (m *MCPServerWrapper) registerTools() {
 		return textResult(renderJSON(result)), result, nil
 	})
 
-	mcpsdk.AddTool(m.server, &mcpsdk.Tool{
+	exposeTool(m.server, &mcpsdk.Tool{
 		Name:        "search_codebase",
 		Description: "Searches indexed codebase nodes with explicit file, symbol, and chunk result groups.",
 	}, func(ctx context.Context, req *mcpsdk.CallToolRequest, args SearchCodebaseArgs) (*mcpsdk.CallToolResult, SearchCodebaseOutput, error) {
@@ -1523,6 +1569,11 @@ func searchLimit(limit int) int {
 
 func (m *MCPServerWrapper) Run(ctx context.Context) error {
 	return m.server.Run(ctx, &mcpsdk.StdioTransport{})
+}
+
+// HTTPHandler serves the same explicit tool list over stateless MCP HTTP.
+func (m *MCPServerWrapper) HTTPHandler() http.Handler {
+	return m.server.StreamableHTTPHandler(nil)
 }
 
 func textResult(text string) *mcpsdk.CallToolResult {
