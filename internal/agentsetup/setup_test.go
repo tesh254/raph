@@ -15,6 +15,31 @@ func opencodeServerValue() map[string]any {
 	return opencodeServer(raphCommandPath())
 }
 
+func TestRaphCommandPathResolves(t *testing.T) {
+	path := raphCommandPath()
+	if path == "" {
+		t.Fatal("expected a non-empty command path")
+	}
+	if path == "raph" {
+		return // PATH fallback; nothing to verify on disk.
+	}
+	if inTempDir(path) {
+		t.Fatalf("expected a non-temporary binary path, got %q", path)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("expected the pinned binary to exist: %v", err)
+	}
+}
+
+func TestInTempDir(t *testing.T) {
+	if !inTempDir(filepath.Join(os.TempDir(), "go-build123", "b", "raph")) {
+		t.Fatal("expected a path under the temp directory to be reported")
+	}
+	if inTempDir("/usr/local/bin/raph") {
+		t.Fatal("expected a system path not to be reported as temp")
+	}
+}
+
 func TestUpsertJSONServerWritesOpencodeEntryWithTimeout(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "opencode.json")
 
@@ -48,6 +73,46 @@ func TestUpsertJSONServerWritesOpencodeEntryWithTimeout(t *testing.T) {
 	}
 	if _, stale := root["mcp"].(map[string]any)["raph"]; stale {
 		t.Fatalf("expected no v1-era entry directly under mcp, got %s", data)
+	}
+}
+
+func TestUpsertJSONServerRewritesStaleV2Entry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "opencode.json")
+	stale := `{"$schema":"https://opencode.ai/config.json","mcp":{"servers":{"raph":{"type":"local","command":["raph","start"],"enabled":true}}}}`
+	if err := os.WriteFile(path, []byte(stale), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	changed, err := upsertJSONServer(path, "$schema", "https://opencode.ai/config.json", []string{"mcp", "servers"}, "raph", opencodeServerValue(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("expected a stale v2 entry to be rewritten")
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(data, &root); err != nil {
+		t.Fatal(err)
+	}
+	server, _ := root["mcp"].(map[string]any)["servers"].(map[string]any)["raph"].(map[string]any)
+	if server == nil {
+		t.Fatal("expected mcp.servers.raph present")
+	}
+	want, err := json.Marshal(opencodeServerValue())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(want, got) {
+		t.Fatalf("expected the entry rewritten to %s, got %s", want, got)
 	}
 }
 

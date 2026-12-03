@@ -98,19 +98,60 @@ type agentSpec struct {
 }
 
 // raphCommandPath returns the command OpenCode should launch for the Raph MCP
-// server: the absolute path of the raph binary performing the setup. `raph
-// update` replaces that binary in place, so the pinned path keeps launching
-// the newest build — unlike a bare `raph`, which resolves through OpenCode's
-// own PATH and can still land on an older install that cannot serve the v2
-// plugin.
+// server: the path of the raph binary performing the setup. `raph update`
+// replaces that binary in place, so the pinned path keeps launching the newest
+// build — unlike a bare `raph`, which resolves through OpenCode's own PATH and
+// can still land on an older install that cannot serve the v2 plugin.
+//
+// The preferred candidate is the path raph was invoked through: on Linux
+// os.Executable() resolves symlinks to the real, often versioned binary, which
+// a later package upgrade can remove, while the invoked path (a stable
+// /usr/local/bin/raph symlink, say) survives version swaps. Candidates living
+// in the system temporary directory (a `go run` build, deleted when the run
+// ends) or paths that no longer resolve are skipped, with a bare `raph` as
+// the last resort.
 func raphCommandPath() string {
+	var candidates []string
+	if invoked := os.Args[0]; invoked != "" {
+		if filepath.IsAbs(invoked) || strings.ContainsRune(invoked, '/') || strings.ContainsRune(invoked, filepath.Separator) {
+			if abs, err := filepath.Abs(invoked); err == nil {
+				candidates = append(candidates, abs)
+			}
+		} else if found, err := exec.LookPath(invoked); err == nil {
+			// Invoked as a bare name: the PATH entry is the stable path.
+			candidates = append(candidates, found)
+		}
+	}
 	if self, err := os.Executable(); err == nil {
-		return self
+		candidates = append(candidates, self)
 	}
 	if found, err := exec.LookPath("raph"); err == nil {
-		return found
+		candidates = append(candidates, found)
+	}
+	for _, candidate := range candidates {
+		if inTempDir(candidate) {
+			continue
+		}
+		if _, err := os.Stat(candidate); err != nil {
+			continue
+		}
+		return candidate
 	}
 	return "raph"
+}
+
+// inTempDir reports whether the path lives under the system temporary
+// directory, where ephemeral builds such as `go run` binaries live.
+func inTempDir(path string) bool {
+	tmp := os.TempDir()
+	if tmp == "" {
+		return false
+	}
+	rel, err := filepath.Rel(tmp, path)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // opencodeServer returns the desired OpenCode v2 MCP server entry for raph.
