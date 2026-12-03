@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -1484,10 +1485,14 @@ func newCrawlCmd() *cobra.Command {
 }
 
 func newStartCmd() *cobra.Command {
-	return &cobra.Command{
+	var httpPort int
+	cmd := &cobra.Command{
 		Use:   "start",
-		Short: "Start the MCP server over stdio",
+		Short: "Start the MCP server over stdio or local HTTP",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if httpPort < 0 || httpPort > 65535 {
+				return fmt.Errorf("http port must be between 1 and 65535")
+			}
 			verbose.Printf("loading config for MCP start")
 			cfg, err := config.LoadConfigIfPresent()
 			if err != nil {
@@ -1522,12 +1527,63 @@ func newStartCmd() *cobra.Command {
 
 			verbose.Printf("creating MCP server wrapper")
 			server := serverpkg.NewMCPServerWrapper(store, cfg)
-			verbose.Printf("starting MCP server over stdio")
 			ctx, cancel := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer cancel()
+			if httpPort != 0 {
+				return serveMCPHTTP(ctx, server.HTTPHandler(), httpPort)
+			}
+			verbose.Printf("starting MCP server over stdio")
 			return server.Run(ctx)
 		},
 	}
+	cmd.Flags().IntVar(&httpPort, "http-port", 0, "Serve stateless MCP on 127.0.0.1 at this port instead of stdio")
+	return cmd
+}
+
+func serveMCPHTTP(ctx context.Context, handler http.Handler, port int) error {
+	address := net.JoinHostPort("127.0.0.1", fmt.Sprint(port))
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: localMCPHandler(handler, port), ReadHeaderTimeout: 5 * time.Second}
+	stopped := make(chan struct{})
+	shutdownDone := make(chan struct{})
+	go func() {
+		defer close(shutdownDone)
+		select {
+		case <-ctx.Done():
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = srv.Shutdown(shutdownCtx)
+			_ = srv.Close()
+		case <-stopped:
+		}
+	}()
+	fmt.Fprintf(os.Stderr, "raph: MCP HTTP listening at http://%s/mcp\n", address)
+	err = srv.Serve(listener)
+	close(stopped)
+	<-shutdownDone
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+func localMCPHandler(handler http.Handler, port int) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, requestPort, err := net.SplitHostPort(r.Host)
+		if err != nil || (host != "127.0.0.1" && host != "localhost") || requestPort != fmt.Sprint(port) || r.Header.Get("Origin") != "" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if r.URL.Path != "/mcp" {
+			http.NotFound(w, r)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		handler.ServeHTTP(w, r)
+	})
 }
 
 func newStudioCmd() *cobra.Command {

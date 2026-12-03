@@ -51,6 +51,8 @@ pi=/Users/wchr/.nvm/versions/node/v25.2.1/bin/pi</code></pre>
           <div class="label">Default server command</div>
           <pre><code>command: raph
 args: ["start"]</code></pre>
+          <p class="muted">For stateless HTTP, run <code>raph start --http-port 4546</code> and connect to <code>http://127.0.0.1:4546/mcp</code>. The endpoint listens only on IPv4 loopback, rejects browser Origin and untrusted Host headers, and accepts request bodies up to 1 MiB including the JSON-RPC envelope. Local processes can access it without authentication; use stdio for larger requests.</p>
+          <p class="muted">Tool text is JSON with structured results; handler errors are generic. Existing clients that depend on formatted text or detailed errors need an update. Stateless requests keep the same persistent local database.</p>
         </article>
       </div>
     </section>

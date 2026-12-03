@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"raph/internal/config"
 	"raph/internal/db"
@@ -392,6 +393,129 @@ func TestLearnRaphCoversAllTools(t *testing.T) {
 		if !matcher.MatchString(text.Text) {
 			t.Fatalf("learn_raph output does not document tool %q — add it to learnRaphGroups", tool.Name)
 		}
+	}
+}
+
+// Verify Lebro's normalized JSON output and generic tool errors.
+func TestMCPResponseCompatibility(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wrapper := NewMCPServerWrapper(newProtocolStore(), nil)
+	clientTransport, serverTransport := mcpsdk.NewInMemoryTransports()
+	go func() { _ = wrapper.server.Run(ctx, serverTransport) }()
+	client := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "raph-compat-test", Version: "1.0.0"}, nil)
+	session, err := client.Connect(ctx, clientTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+
+	result, err := session.CallTool(ctx, &mcpsdk.CallToolParams{Name: "learn_raph"})
+	if err != nil || result.IsError {
+		t.Fatalf("learn_raph: result=%+v err=%v", result, err)
+	}
+	if len(result.Content) != 1 {
+		t.Fatalf("expected one text result, got %+v", result.Content)
+	}
+	text, ok := result.Content[0].(*mcpsdk.TextContent)
+	if !ok || !json.Valid([]byte(text.Text)) || !strings.Contains(text.Text, "Search existing knowledge") {
+		t.Fatalf("missing JSON guidance: %+v", result.Content)
+	}
+	structured, err := json.Marshal(result.StructuredContent)
+	if err != nil || !strings.Contains(string(structured), `"overview"`) {
+		t.Fatalf("missing structured guidance: %s (err=%v)", structured, err)
+	}
+
+	result, err = session.CallTool(ctx, &mcpsdk.CallToolParams{
+		Name: "hybrid_semantic_search", Arguments: map[string]any{"query": " "},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.IsError || len(result.Content) == 0 {
+		t.Fatalf("expected tool error, got %+v", result)
+	}
+	text, ok = result.Content[0].(*mcpsdk.TextContent)
+	if !ok || !strings.Contains(text.Text, "tool execution failed") {
+		t.Fatalf("expected normalized error, got %+v", result.Content)
+	}
+}
+
+func TestStatelessHTTPExposesRaphTools(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wrapper := NewMCPServerWrapper(newProtocolStore(), nil)
+	httpServer := httptest.NewServer(wrapper.HTTPHandler())
+	defer httpServer.Close()
+	client := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "raph-http-test", Version: "1.0.0"}, nil)
+	session, err := client.Connect(ctx, &mcpsdk.StreamableClientTransport{Endpoint: httpServer.URL}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	tools, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tools.Tools) != 26 {
+		t.Fatalf("got %d tools, want 26", len(tools.Tools))
+	}
+	result, err := session.CallTool(ctx, &mcpsdk.CallToolParams{Name: "learn_raph"})
+	if err != nil || result.IsError || result.StructuredContent == nil {
+		t.Fatalf("learn_raph over HTTP: result=%+v err=%v", result, err)
+	}
+}
+
+type blockingSearchStore struct {
+	*protocolStore
+	started, canceled chan struct{}
+}
+
+func (s *blockingSearchStore) KeywordSearch(ctx context.Context, _ string, _ int) ([]db.Node, error) {
+	close(s.started)
+	<-ctx.Done()
+	close(s.canceled)
+	return nil, ctx.Err()
+}
+
+func TestHTTPRequestsAreIsolatedAndCancelable(t *testing.T) {
+	store := &blockingSearchStore{protocolStore: newProtocolStore(), started: make(chan struct{}), canceled: make(chan struct{})}
+	wrapper := NewMCPServerWrapper(store, nil)
+	httpServer := httptest.NewServer(wrapper.HTTPHandler())
+	defer httpServer.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	client := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "raph-http-test", Version: "1.0.0"}, nil)
+	session, err := client.Connect(ctx, &mcpsdk.StreamableClientTransport{Endpoint: httpServer.URL}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	callCtx, stopCall := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = session.CallTool(callCtx, &mcpsdk.CallToolParams{Name: "hybrid_semantic_search", Arguments: map[string]any{"query": "blocked"}})
+	}()
+	select {
+	case <-store.started:
+	case <-ctx.Done():
+		t.Fatal("search did not start")
+	}
+	result, err := session.CallTool(ctx, &mcpsdk.CallToolParams{Name: "learn_raph"})
+	if err != nil || result.IsError {
+		t.Fatalf("independent call: result=%+v err=%v", result, err)
+	}
+	stopCall()
+	select {
+	case <-store.canceled:
+	case <-ctx.Done():
+		t.Fatal("cancellation did not reach search")
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("canceled call did not return")
 	}
 }
 
