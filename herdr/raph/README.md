@@ -1,8 +1,15 @@
 # Raph for Herdr
 
-The Raph mod adds a `□ Raph` button and a panel for the active space. It reads project or global memory and handoffs and lists synchronized repositories by running `raph` on the space's machine. Select an item to read it. Enter a search and select Refresh to filter memories or handoffs. Install Raph on every machine on which you use the panel.
+The Raph mod adds a `□ Raph` button and panel for the active space. It runs Raph on the space's machine using the focused terminal's folder, so install Raph on each machine you use. The panel supports:
 
-This initial panel is read-only. Memory and handoff creation, editing, cross-agent sharing, shared-scope browsing, and repository management remain available through Raph's MCP tools and CLI; they are not yet implemented in the panel.
+- Search and read project, shared, and global memories; create and edit them; and deprecate a memory after confirmation. Shared memory requires a scope ID.
+- Search, read, create, edit, and permanently delete project or global handoffs. Deletion requires confirmation.
+- Send a selected memory or handoff to an idle agent in the same space. The agent receives a request identifying the saved item; Herdr submits it as a new turn. No message is sent to a blocked or busy agent.
+- View synchronized repositories and worker status, index the current folder without embeddings, or stop synchronizing a repository while keeping its indexed data.
+
+Enter a search and press Enter or select Refresh. Memory edits preserve their stable key, scope, type, and existing tags; handoff edits preserve their identity. New items get unique keys so the same title does not replace an existing item. Content is passed as process arguments to the local CLI on the selected machine; avoid entering secrets. Editing and saving requires the active space and folder to remain unchanged. Indexing starts or reuses Raph's existing sync worker.
+
+The panel uses CLI operations and does not yet expose every Raph feature: graph exploration, memory history, imports/exports, and agent setup remain available through Raph's CLI, MCP, and Studio. Handoffs support project and global scope; shared scope applies to memories.
 
 ## Install
 

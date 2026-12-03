@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Port the OpenCode workflow plugin to the v2 server API and preserve locally modified plugin files during setup.
-- Add an initial read-only Herdr panel for project and global memories and handoffs, and synchronized repositories.
+- Add a Herdr panel to browse and manage memories, handoffs, and synchronized repositories, and send saved context to an idle agent in the same space.
+- Support explicit JSON output for `raph sync --status` without changing its default text output.
 
 ## Unreleased (target: v0.9.1)
 

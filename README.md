@@ -75,8 +75,8 @@ provides the `raph_workflow` tool with memory and handoff guidance. The v2
 plugin API is incompatible with OpenCode v1. Setup preserves a locally modified
 plugin file and reports a conflict; move it aside before retrying.
 
-A read-only Herdr panel is available under `herdr/raph`; see its README for
-installation and current limitations.
+A Herdr panel is available under `herdr/raph` for memory, handoffs, and
+indexed repositories; see its README for installation and supported actions.
 
 To skip embeddings during indexing:
 
