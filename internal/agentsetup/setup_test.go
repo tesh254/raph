@@ -1,6 +1,7 @@
 package agentsetup
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -440,11 +441,11 @@ func TestSetupInstallsOpencodePluginLocalScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected opencode plugin written: %v", err)
 	}
-	if !strings.Contains(string(data), "RaphPlugin") {
+	if !strings.Contains(string(data), "raph_workflow") {
 		t.Fatalf("expected embedded plugin source, got %q", string(data[:min(len(data), 120)]))
 	}
 
-	// Second run must be a no-op; a locally modified plugin gets restored.
+	// A repeat install is a no-op and user edits must not be overwritten.
 	again, err := Setup(Options{Root: root, Scope: ScopeLocal})
 	if err != nil {
 		t.Fatal(err)
@@ -454,25 +455,17 @@ func TestSetupInstallsOpencodePluginLocalScope(t *testing.T) {
 			t.Fatalf("expected second run to be a no-op for %s", outcome.Name)
 		}
 	}
-	if err := os.WriteFile(pluginPath, []byte("// drifted"), 0o644); err != nil {
+	if err := os.WriteFile(pluginPath, []byte("// local changes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	restored, err := Setup(Options{Root: root, Scope: ScopeLocal})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, outcome := range restored.Outcomes {
-		if outcome.Name == "opencode" && !outcome.Changed {
-			t.Fatal("expected drifted plugin to be restored")
-		}
+	if _, err := Setup(Options{Root: root, Scope: ScopeLocal}); err == nil {
+		t.Fatal("expected conflict for user-modified plugin")
 	}
 	data, err = os.ReadFile(pluginPath)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || string(data) != "// local changes" {
+		t.Fatalf("user changes not preserved: %s %v", data, err)
 	}
-	if !strings.Contains(string(data), "RaphPlugin") {
-		t.Fatal("expected drifted plugin content restored to canonical source")
-	}
+
 }
 
 func TestSetupInstallsOpencodePluginGlobalScope(t *testing.T) {
@@ -487,6 +480,48 @@ func TestSetupInstallsOpencodePluginGlobalScope(t *testing.T) {
 	pluginPath := filepath.Join(home, ".config", "opencode", "plugins", "raph.ts")
 	if _, err := os.Stat(pluginPath); err != nil {
 		t.Fatalf("expected global opencode plugin at %s: %v", pluginPath, err)
+	}
+}
+
+func TestOpencodePluginUpgradePreservesUserFiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "raph.ts")
+	if err := os.WriteFile(path, legacyOpencodePluginSource, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := writeFileIfChanged(path, opencodePluginSource, false)
+	if err != nil || !changed {
+		t.Fatalf("upgrade: changed=%v err=%v", changed, err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(data, opencodePluginSource) {
+		t.Fatalf("upgrade content: %v", err)
+	}
+}
+
+func TestRepositoryOpencodePluginMatchesEmbeddedSource(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", ".opencode", "plugins", "raph.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, opencodePluginSource) {
+		t.Fatal("repository and embedded OpenCode plugins differ")
+	}
+}
+
+func TestPluginConflictDoesNotWriteOpencodeConfig(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".opencode", "plugins", "raph.ts")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("custom plugin"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Setup(Options{Root: root, Scope: ScopeLocal}); err == nil {
+		t.Fatal("expected plugin conflict")
+	}
+	if _, err := os.Stat(filepath.Join(root, "opencode.json")); !os.IsNotExist(err) {
+		t.Fatalf("config written despite conflict: %v", err)
 	}
 }
 

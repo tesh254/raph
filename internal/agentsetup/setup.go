@@ -22,6 +22,9 @@ import (
 //go:embed opencode_plugin.ts
 var opencodePluginSource []byte
 
+//go:embed opencode_plugin_v1.ts
+var legacyOpencodePluginSource []byte
+
 const (
 	// ScopeGlobal installs the raph MCP entry into each agent's user-level
 	// config, so every project picks it up. This is the default.
@@ -208,12 +211,6 @@ func Setup(opts Options) (Result, error) {
 			}
 		}
 
-		verbose.Printf("agent=%s installed=%t scope=%s configPath=%s", spec.Name, installed, scope, configPath)
-		changed, writeErr := spec.Write(configPath, opts.DryRun)
-		if writeErr != nil {
-			return Result{}, fmt.Errorf("%s config: %w", spec.Name, writeErr)
-		}
-
 		pluginPath := ""
 		if spec.PluginLocalPath != nil {
 			pluginPath = spec.PluginLocalPath(absRoot)
@@ -226,6 +223,18 @@ func Setup(opts Options) (Result, error) {
 					return Result{}, fmt.Errorf("%s global plugin path: %w", spec.Name, err)
 				}
 			}
+			// Detect a conflicting plugin before changing this agent's MCP config.
+			if _, pluginErr := writeFileIfChanged(pluginPath, spec.PluginSource, true); pluginErr != nil {
+				return Result{}, fmt.Errorf("%s plugin: %w", spec.Name, pluginErr)
+			}
+		}
+
+		verbose.Printf("agent=%s installed=%t scope=%s configPath=%s", spec.Name, installed, scope, configPath)
+		changed, writeErr := spec.Write(configPath, opts.DryRun)
+		if writeErr != nil {
+			return Result{}, fmt.Errorf("%s config: %w", spec.Name, writeErr)
+		}
+		if pluginPath != "" {
 			verbose.Printf("agent=%s pluginPath=%s", spec.Name, pluginPath)
 			pluginChanged, pluginErr := writeFileIfChanged(pluginPath, spec.PluginSource, opts.DryRun)
 			if pluginErr != nil {
@@ -282,6 +291,9 @@ func writeFileIfChanged(path string, content []byte, dryRun bool) (bool, error) 
 	existing, err := os.ReadFile(path)
 	if err == nil && bytes.Equal(existing, content) {
 		return false, nil
+	}
+	if err == nil && !bytes.Equal(existing, legacyOpencodePluginSource) {
+		return false, fmt.Errorf("%s has local changes; preserve it and remove or rename it before installing the Raph plugin", path)
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, fmt.Errorf("read %s: %w", path, err)

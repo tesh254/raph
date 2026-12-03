@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Port the OpenCode workflow plugin to the v2 server API and preserve locally modified plugin files during setup.
+- Add an initial read-only Herdr panel for project and global memories and handoffs, and synchronized repositories.
+
 ## Unreleased (target: v0.9.1)
 
 The patch target is a deliberate exception for the MCP response changes below.

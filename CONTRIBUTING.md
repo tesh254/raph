@@ -99,3 +99,7 @@ git push origin v0.1.0
 
 - Update `README.md` when commands, release behavior, or install flow changes
 - Update the separate `tesh254/raph-docs` repository when public usage docs or landing page content changes
+
+## Agent integrations
+
+The OpenCode v2 plugin embedded by `internal/agentsetup` and the repository copy under `.opencode/plugins` must stay in sync. Test setup upgrades and locally modified files with `go test ./internal/agentsetup`. Check the Herdr mod with `herdr-app check herdr/raph/mods/raph`; test in the app as well because the checker does not exercise asynchronous states.

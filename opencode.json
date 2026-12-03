@@ -1,4 +1,1 @@
-{
-  "$schema": "https://opencode.ai/config.json",
-  "plugin": ["./.opencode/plugins/raph.ts"]
-}
+{"$schema":"https://opencode.ai/config.json"}

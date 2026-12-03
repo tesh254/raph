@@ -1,72 +1,18 @@
-import { tool, type Plugin } from "@opencode-ai/plugin"
+import { Plugin } from "@opencode/plugin"
 
-export const RaphPlugin: Plugin = async ({ client, directory, worktree }) => {
-  await client.app.log({
-    body: {
-      service: "raph-opencode-plugin",
-      level: "info",
-      message: `Raph plugin loaded for ${directory}`,
-      worktree,
-    },
-  })
-
-  return {
-    "session.created": async () => {
-      await client.app.log({
-        body: {
-          service: "raph-opencode-plugin",
-          level: "info",
-          message: "Session started with Raph memory-first guidance enabled",
-          directory,
-          worktree,
+// MCP tools do the work; this native tool makes the workflow discoverable.
+export default Plugin.define({
+  id: "raph",
+  async setup(ctx) {
+    await ctx.tool.transform((editor) => {
+      editor.add({
+        name: "raph_workflow",
+        description: "How to use Raph memory, handoffs, and code indexing across agents.",
+        input: { type: "object", properties: {}, additionalProperties: false },
+        async execute() {
+          return { content: "Search Raph project and shared memory before working. Update existing memories rather than duplicating them. Use add_document with doc_type handoff to share work, and update_document to revise a handoff. Index relevant repositories with index_codebase. Call learn_raph for the available MCP tools." }
         },
       })
-    },
-    "shell.env": async (input, output) => {
-      output.env.RAPH_ENABLED = "1"
-      output.env.RAPH_WORKSPACE = input.cwd
-      output.env.RAPH_WORKTREE = worktree
-    },
-    "tool.execute.before": async (input, output) => {
-      if (input.tool === "bash" && typeof output.args?.command === "string") {
-        const command = output.args.command
-        if (command.includes("raph start") || command.includes("raph init") || command.includes("raph sync")) {
-          await client.app.log({
-            body: {
-              service: "raph-opencode-plugin",
-              level: "info",
-              message: `Raph command observed: ${command}`,
-              directory,
-              worktree,
-            },
-          })
-        }
-      }
-    },
-    tool: {
-      raph_memory_prompt: tool({
-        description: "Show the shared-memory workflow for Raph.",
-        args: {},
-        async execute() {
-          return [
-            "Use Raph memory first.",
-            "Search project or shared knowledge before answering.",
-            "Store durable repo decisions, setup facts, and gotchas before finishing.",
-            "Use Raph indexing when a repo or docs context may matter.",
-          ].join("\n")
-        },
-      }),
-      raph_index_hint: tool({
-        description: "Show the Raph codebase indexing workflow.",
-        args: {},
-        async execute() {
-          return [
-            "Run `raph init --path .` to index the current repo.",
-            "Run `raph agents mcp setup --path . --scope local` to install project MCP config (default scope is global).",
-            "Run `raph sync --path .` to keep the repo continuously indexed.",
-          ].join("\n")
-        },
-      }),
-    },
-  }
-}
+    })
+  },
+})
