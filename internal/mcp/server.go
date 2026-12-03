@@ -427,41 +427,6 @@ var learnRaphExamples = []learnRaphExample{
 	},
 }
 
-// renderLearnRaph turns the orientation into a readable markdown guide.
-func renderLearnRaph(out LearnRaphOutput) string {
-	var b strings.Builder
-	b.WriteString(out.Overview)
-	b.WriteString("\n\nWorkflow:\n")
-	for _, step := range out.Workflow {
-		b.WriteString("- ")
-		b.WriteString(step)
-		b.WriteString("\n")
-	}
-	for _, g := range out.Groups {
-		b.WriteString("\n")
-		b.WriteString(g.Title)
-		b.WriteString(":\n")
-		for _, t := range g.Tools {
-			b.WriteString("- ")
-			b.WriteString(t.Name)
-			b.WriteString(" — ")
-			b.WriteString(t.When)
-			b.WriteString("\n")
-		}
-	}
-	if len(out.Examples) > 0 {
-		b.WriteString("\nExamples:\n")
-		for _, ex := range out.Examples {
-			b.WriteString("- ")
-			b.WriteString(ex.Goal)
-			b.WriteString(":\n    ")
-			b.WriteString(ex.Call)
-			b.WriteString("\n")
-		}
-	}
-	return b.String()
-}
-
 // exposeTool retains the typed application handlers while explicitly exposing
 // their inferred schemas through Lebro's MCP allow-list.
 func exposeTool[In, Out any](server *lebromcp.Server, tool *mcpsdk.Tool, handler func(context.Context, *mcpsdk.CallToolRequest, In) (*mcpsdk.CallToolResult, Out, error)) {
@@ -515,7 +480,7 @@ func (m *MCPServerWrapper) registerTools() {
 			Groups:   learnRaphGroups,
 			Examples: learnRaphExamples,
 		}
-		return textResult(renderLearnRaph(out)), out, nil
+		return nil, out, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -532,7 +497,7 @@ func (m *MCPServerWrapper) registerTools() {
 			return nil, SearchOutput{}, err
 		}
 		m.recordSearchHits(ctx, query, nodeIDs(output.Matches))
-		return textResult(renderJSON(output)), output, nil
+		return nil, output, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -561,7 +526,7 @@ func (m *MCPServerWrapper) registerTools() {
 				Query: query, Mode: result.Mode, Matches: result.Matches,
 			})
 		}
-		return textResult(renderJSON(output)), output, nil
+		return nil, output, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -589,7 +554,7 @@ func (m *MCPServerWrapper) registerTools() {
 			output.Match = &nodes[0]
 		}
 		m.recordSearchHits(ctx, query, nodeIDs(nodes))
-		return textResult(renderJSON(output)), output, nil
+		return nil, output, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -606,7 +571,7 @@ func (m *MCPServerWrapper) registerTools() {
 		}
 		m.recordAccess(ctx, strings.TrimSpace(args.NodeID), "neighbors", "")
 		output := NeighborOutput{Nodes: nodes, Edges: edges}
-		return textResult(renderJSON(output)), output, nil
+		return nil, output, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -621,7 +586,7 @@ func (m *MCPServerWrapper) registerTools() {
 			return nil, CrossCorpusNeighborOutput{}, err
 		}
 		m.recordAccess(ctx, strings.TrimSpace(args.NodeID), "neighbors", "")
-		return textResult(renderJSON(output)), output, nil
+		return nil, output, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -646,7 +611,7 @@ func (m *MCPServerWrapper) registerTools() {
 		if err != nil {
 			return nil, memory.StoreOutput{}, err
 		}
-		return textResult(renderJSON(output)), output, nil
+		return nil, output, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -692,7 +657,7 @@ func (m *MCPServerWrapper) registerTools() {
 		if err != nil {
 			return nil, memory.StoreOutput{}, err
 		}
-		return textResult(renderJSON(output)), output, nil
+		return nil, output, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -708,7 +673,7 @@ func (m *MCPServerWrapper) registerTools() {
 		if err != nil {
 			return nil, db.MemoryRecord{}, err
 		}
-		return textResult(renderJSON(output)), output, nil
+		return nil, output, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -723,7 +688,7 @@ func (m *MCPServerWrapper) registerTools() {
 		if err != nil {
 			return nil, ScopedMemorySearchOutput{}, err
 		}
-		return textResult(renderJSON(output)), output, nil
+		return nil, output, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -738,7 +703,7 @@ func (m *MCPServerWrapper) registerTools() {
 		if err != nil {
 			return nil, ScopedMemorySearchOutput{}, err
 		}
-		return textResult(renderJSON(output)), output, nil
+		return nil, output, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -749,7 +714,7 @@ func (m *MCPServerWrapper) registerTools() {
 		if err != nil {
 			return nil, ScopedMemorySearchOutput{}, err
 		}
-		return textResult(renderJSON(output)), output, nil
+		return nil, output, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -762,7 +727,7 @@ func (m *MCPServerWrapper) registerTools() {
 		}
 		m.recordAccess(ctx, strings.TrimSpace(args.NodeID), "read", "")
 		output := MemoryHistoryOutput{NodeID: strings.TrimSpace(args.NodeID), Revisions: revisions}
-		return textResult(renderJSON(output)), output, nil
+		return nil, output, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -788,7 +753,7 @@ func (m *MCPServerWrapper) registerTools() {
 		if err != nil {
 			return nil, memory.StoreOutput{}, err
 		}
-		return textResult(renderJSON(out)), out, nil
+		return nil, out, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -803,7 +768,7 @@ func (m *MCPServerWrapper) registerTools() {
 		if err != nil {
 			return nil, ScopedMemorySearchOutput{}, err
 		}
-		return textResult(renderJSON(out)), out, nil
+		return nil, out, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -825,7 +790,7 @@ func (m *MCPServerWrapper) registerTools() {
 		if err != nil {
 			return nil, knowledge.Document{}, err
 		}
-		return textResult(renderJSON(doc)), doc, nil
+		return nil, doc, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -843,7 +808,7 @@ func (m *MCPServerWrapper) registerTools() {
 			return nil, ListDocumentsOutput{}, err
 		}
 		out := ListDocumentsOutput{Documents: docs}
-		return textResult(renderJSON(out)), out, nil
+		return nil, out, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -893,7 +858,7 @@ func (m *MCPServerWrapper) registerTools() {
 						ID: n.ID, Title: n.Name, DocType: n.Prop("doc_type"), Status: n.Prop("status"),
 					})
 				}
-				return textResult(renderJSON(out)), out, nil
+				return nil, out, nil
 			}
 			id = matches[0].ID
 			resolvedByQuery = true
@@ -918,7 +883,7 @@ func (m *MCPServerWrapper) registerTools() {
 			resolved = "query"
 		}
 		out := ReadDocumentOutput{Document: &doc, Resolved: resolved}
-		return textResult(renderJSON(out)), out, nil
+		return nil, out, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -937,7 +902,7 @@ func (m *MCPServerWrapper) registerTools() {
 		if err != nil {
 			return nil, knowledge.Document{}, err
 		}
-		return textResult(renderJSON(doc)), doc, nil
+		return nil, doc, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -952,7 +917,7 @@ func (m *MCPServerWrapper) registerTools() {
 			return nil, DeleteDocumentOutput{}, err
 		}
 		out := DeleteDocumentOutput{ID: id, Deleted: true}
-		return textResult(renderJSON(out)), out, nil
+		return nil, out, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -967,7 +932,7 @@ func (m *MCPServerWrapper) registerTools() {
 			rel = knowledge.RelRelatesTo
 		}
 		out := LinkNodesOutput{From: args.From, To: args.To, Rel: rel}
-		return textResult(renderJSON(out)), out, nil
+		return nil, out, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -988,7 +953,7 @@ func (m *MCPServerWrapper) registerTools() {
 		stats := docCrawler.Stats()
 		verbose.Printf("crawl_url complete pages=%d chunks=%d embeddings=%d", stats.PagesIndexed, stats.ChunksIndexed, stats.EmbeddingsCreated)
 		output := CrawlURLOutput{URL: strings.TrimSpace(args.URL), Stats: stats}
-		return textResult(renderJSON(output)), output, nil
+		return nil, output, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -1026,7 +991,7 @@ func (m *MCPServerWrapper) registerTools() {
 			Stats:   docCrawler.Stats(),
 			Matches: compactMatches(nodes, args.MaxChars),
 		}
-		return textResult(renderJSON(output)), output, nil
+		return nil, output, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -1062,7 +1027,7 @@ func (m *MCPServerWrapper) registerTools() {
 		}
 		verbose.Printf("index_codebase complete files=%d nodes=%d edges=%d embeddings=%d", stats.FilesIndexed, stats.NodesSaved, stats.EdgesSaved, stats.EmbeddingsCreated)
 		output := IndexCodebaseOutput{Path: absPath, WorkspaceID: idx.WorkspaceID(), Stats: stats}
-		return textResult(renderJSON(output)), output, nil
+		return nil, output, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -1093,7 +1058,7 @@ func (m *MCPServerWrapper) registerTools() {
 			hits = append(hits, match.ID)
 		}
 		m.recordSearchHits(ctx, args.Query, hits)
-		return textResult(renderJSON(result)), result, nil
+		return nil, result, nil
 	})
 
 	exposeTool(m.server, &mcpsdk.Tool{
@@ -1109,7 +1074,7 @@ func (m *MCPServerWrapper) registerTools() {
 		hits = append(hits, nodeIDs(output.Chunks)...)
 		hits = append(hits, nodeIDs(output.Unassigned)...)
 		m.recordSearchHits(ctx, args.Query, hits)
-		return textResult(renderJSON(output)), output, nil
+		return nil, output, nil
 	})
 }
 
@@ -1574,18 +1539,4 @@ func (m *MCPServerWrapper) Run(ctx context.Context) error {
 // HTTPHandler serves the same explicit tool list over stateless MCP HTTP.
 func (m *MCPServerWrapper) HTTPHandler() http.Handler {
 	return m.server.StreamableHTTPHandler(nil)
-}
-
-func textResult(text string) *mcpsdk.CallToolResult {
-	return &mcpsdk.CallToolResult{
-		Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: text}},
-	}
-}
-
-func renderJSON(v any) string {
-	body, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return fmt.Sprintf("marshal error: %v", err)
-	}
-	return string(body)
 }

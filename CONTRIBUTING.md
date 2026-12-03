@@ -33,7 +33,7 @@ Examples:
 - Include manual verification notes for UI, sync, or release-flow changes
 - Document user-facing command, MCP tool, schema, storage, or Studio behavior changes
 - Call out destructive operations, migrations, background workers, and network calls in the PR description
-- Update this file, `CHANGELOG.md`, and the relevant pages in `tesh254/raph-docs` for each feature branch PR. Coordinate the CLI and docs PRs when the feature lives in another repository.
+- Update this file, `CHANGELOG.md`, the relevant local `docs/` pages, and the relevant pages in `tesh254/raph-docs` for each feature branch PR. Coordinate the CLI and docs PRs when the feature lives in another repository.
 
 ## Review Checklist
 

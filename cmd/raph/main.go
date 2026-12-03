@@ -1548,7 +1548,9 @@ func serveMCPHTTP(ctx context.Context, handler http.Handler, port int) error {
 	}
 	srv := &http.Server{Handler: localMCPHandler(handler, port), ReadHeaderTimeout: 5 * time.Second}
 	stopped := make(chan struct{})
+	shutdownDone := make(chan struct{})
 	go func() {
+		defer close(shutdownDone)
 		select {
 		case <-ctx.Done():
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -1561,6 +1563,7 @@ func serveMCPHTTP(ctx context.Context, handler http.Handler, port int) error {
 	fmt.Fprintf(os.Stderr, "raph: MCP HTTP listening at http://%s/mcp\n", address)
 	err = srv.Serve(listener)
 	close(stopped)
+	<-shutdownDone
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
