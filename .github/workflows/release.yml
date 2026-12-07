@@ -51,9 +51,14 @@ jobs:
       - name: Refuse to republish an existing release
         run: |
           set -euo pipefail
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+          if response="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" 2>&1)"; then
             echo "::error::Release $RELEASE_TAG already exists; refusing to publish a duplicate."
             echo "See the release recovery policy in README.md before retrying." >&2
+            exit 1
+          fi
+          if ! grep -qE 'HTTP 404|Not Found' <<<"$response"; then
+            # A network, rate-limit or token error is not proof that no release exists.
+            echo "::error::Could not determine whether $RELEASE_TAG is already released: $response"
             exit 1
           fi
 

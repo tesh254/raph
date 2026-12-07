@@ -377,7 +377,7 @@ Releases are cut from merged pull requests by `.github/workflows/version-tag.yml
 
 The workflow reads the label from the merged pull request (not from commit messages), computes the next `vMAJOR.MINOR.PATCH` from all existing semantic version tags, tags the commit that actually landed on `main`, and calls `.github/workflows/release.yml` in the same run. Releases run one at a time, so concurrent merges queue instead of computing the same tag.
 
-A merged pull request with no release label, or with more than one, fails the workflow. Add or remove labels and re-run it; a tag that already points at the merge commit is reused. Closed unmerged pull requests do nothing.
+A merged pull request with no release label, or with more than one, fails the workflow. Fix the labels before merging: re-running a workflow replays the original event payload, so it does not re-read them. After a merge, use the manual dispatch with an explicit bump instead. Closed unmerged pull requests do nothing.
 
 Direct pushes to `main` do not release. Use the manual dispatch with an explicit bump, or push a tag manually:
 
@@ -395,7 +395,7 @@ Tags created by GitHub Actions do not start a second workflow run, which is why 
 ### Release recovery
 
 - Tag created but the release failed: re-run `release.yml` for that tag (`gh workflow run release.yml -f tag=vX.Y.Z`).
-- Merged pull request without a release label: add exactly one label and re-run `version-tag.yml`. If a newer release already contains the merge, the workflow skips it as already released.
+- Merged pull request without a release label: run the manual dispatch with the intended bump (`gh workflow run version-tag.yml -f bump=patch`). Re-running the original run does not re-read labels, and a dispatch from `main` is skipped when `main` is already released.
 - Broken or partial release: immutable published releases cannot be modified. Delete the release and tag only when the release is not immutable, then re-run; otherwise ship a `release:patch`.
 - `version-tag.yml` has a `dry_run` input on manual dispatch that prints the computed tag without tagging or releasing.
 

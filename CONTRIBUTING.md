@@ -11,12 +11,12 @@ Use Go version from `go.mod`.
 
 ## Commit Style
 
-Release automation on `main` reads commit messages to decide next semantic version.
+Use conventional commit messages. They keep the changelog readable, but release versions are selected by the release label on the merged pull request, not by commit messages.
 
-- `BREAKING CHANGE` or `type!:` -> major
-- `feat:` -> minor
-- `fix:`, `perf:`, `refactor:` -> patch
-- anything else -> patch fallback
+- `feat:` for new behavior
+- `fix:` for bug fixes
+- `refactor:`, `perf:`, `docs:`, `test:`, `ci:`, `chore:` as appropriate
+- `!` or a `BREAKING CHANGE` footer for breaking changes
 
 Examples:
 
@@ -77,7 +77,8 @@ Merge flow:
 
 Recovery:
 
-- Re-run `version-tag` after fixing labels; a tag already pointing at the merge commit is reused
+- Labels cannot be changed after the fact by re-running the workflow: GitHub replays the original event payload. Use the manual dispatch with the intended bump instead
+- Re-run `version-tag` for a release that failed after tagging; a tag already pointing at the merge commit is reused
 - Re-run `release.yml` with the tag when tagging succeeded but publishing failed
 - Published immutable releases cannot be replaced; ship a patch release for a broken one
 

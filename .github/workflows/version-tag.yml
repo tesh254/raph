@@ -23,10 +23,13 @@ on:
         default: false
 
 # Releases are serialized: a second merged pull request waits for the first
-# tag and release to finish before it computes its own version.
+# tag and release to finish before it computes its own version. queue: max
+# keeps every pending merge; the default queue would cancel older pending runs
+# and silently drop their release labels.
 concurrency:
   group: release
   cancel-in-progress: false
+  queue: max
 
 jobs:
   tag:
@@ -80,7 +83,7 @@ jobs:
         id: select
         env:
           EVENT_NAME: ${{ github.event_name }}
-          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          PR_LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           MANUAL_BUMP: ${{ inputs.bump }}
           DRY_RUN: ${{ inputs.dry_run }}
           TARGET_SHA: ${{ steps.target.outputs.sha }}
@@ -88,12 +91,21 @@ jobs:
         run: |
           set -euo pipefail
           publish=true
+          tags="$(git tag --list 'v*' | paste -sd, -)"
+          # Validate the release label before any reuse or skip path: a missing
+          # or conflicting label must always fail the run.
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            candidate="$(go run ./tools/release-version -labels "$PR_LABELS_JSON" -tags "$tags")"
+          else
+            candidate="$(go run ./tools/release-version -bump "$MANUAL_BUMP" -tags "$tags")"
+          fi
+
           semver_tags() {
-            git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V
+            git tag --list 'v*' | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sort -V
           }
           latest="$(semver_tags | tail -n1 || true)"
           existing="$(git tag --points-at "$TARGET_SHA" --list 'v*' \
-            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1 || true)"
+            | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sort -V | tail -n1 || true)"
 
           if [[ -n "$latest" && "$latest" != "$existing" ]] \
             && git merge-base --is-ancestor "$TARGET_SHA" "$latest"; then
@@ -108,17 +120,18 @@ jobs:
             echo "::notice::$TARGET_SHA is already tagged $existing; reusing it."
             tag="$existing"
           else
-            tags="$(git tag --list 'v*' | paste -sd, -)"
-            if [[ "$EVENT_NAME" == "pull_request" ]]; then
-              tag="$(go run ./tools/release-version -labels "$PR_LABELS" -tags "$tags")"
-            else
-              tag="$(go run ./tools/release-version -bump "$MANUAL_BUMP" -tags "$tags")"
-            fi
+            tag="$candidate"
           fi
 
-          if [[ "$publish" == "true" ]] && gh release view "$tag" >/dev/null 2>&1; then
-            echo "::notice::Release $tag already exists; not publishing again. Verify it with scripts/verify-release.sh."
-            publish=false
+          if [[ "$publish" == "true" ]]; then
+            if release_out="$(gh release view "$tag" 2>&1)"; then
+              echo "::notice::Release $tag already exists; not publishing again. Verify it with scripts/verify-release.sh."
+              publish=false
+            elif ! grep -qiE 'release not found|HTTP 404|Not Found' <<<"$release_out"; then
+              # Do not treat a transient API failure as "no release yet".
+              echo "::error::Could not determine whether release $tag exists: $release_out"
+              exit 1
+            fi
           fi
           if [[ "$publish" == "true" && "${DRY_RUN:-false}" == "true" ]]; then
             echo "::notice::Dry run: would tag $TARGET_SHA as $tag and publish the release."

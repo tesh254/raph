@@ -113,6 +113,43 @@ func TestNextTag(t *testing.T) {
 	}
 }
 
+func TestParseLabels(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   string
+		want    []string
+		wantErr bool
+	}{
+		{name: "empty", value: ""},
+		{name: "null from a non pull request event", value: "null"},
+		{name: "array", value: `["release:minor","bug"]`, want: []string{"release:minor", "bug"}},
+		{name: "label containing a comma stays intact", value: `["x,release:major"]`, want: []string{"x,release:major"}},
+		{name: "invalid json", value: `release:major`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseLabels(tt.value)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("parseLabels(%q) = %v, want error", tt.value, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("parseLabels(%q) unexpected error: %v", tt.value, err)
+			}
+			if len(got) != len(tt.want) {
+				t.Fatalf("parseLabels(%q) = %v, want %v", tt.value, got, tt.want)
+			}
+			for i := range tt.want {
+				if got[i] != tt.want[i] {
+					t.Fatalf("parseLabels(%q) = %v, want %v", tt.value, got, tt.want)
+				}
+			}
+		})
+	}
+}
+
 func TestResolveBump(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -170,6 +207,9 @@ func TestParseTag(t *testing.T) {
 		{tag: "0.9.1", ok: false},
 		{tag: "v0.9", ok: false},
 		{tag: "v0.9.1-rc.1", ok: false},
+		{tag: "v01.2.3", ok: false},
+		{tag: "v1.02.3", ok: false},
+		{tag: "v1.2.03", ok: false},
 		{tag: "v0.9.x", ok: false},
 		{tag: "", ok: false},
 	}

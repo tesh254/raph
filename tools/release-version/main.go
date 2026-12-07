@@ -7,6 +7,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -75,7 +76,7 @@ func parseTag(tag string) (version, bool) {
 	}
 	numbers := make([]int, 3)
 	for i, part := range parts {
-		if part == "" || strings.Trim(part, "0123456789") != "" {
+		if part == "" || (len(part) > 1 && part[0] == '0') || strings.Trim(part, "0123456789") != "" {
 			return version{}, false
 		}
 		number, err := strconv.Atoi(part)
@@ -141,6 +142,20 @@ func splitList(value string) []string {
 	return items
 }
 
+// parseLabels reads the JSON array the workflow produces with toJSON, so
+// label names containing commas or spaces stay intact.
+func parseLabels(value string) ([]string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" || value == "null" {
+		return nil, nil
+	}
+	var labels []string
+	if err := json.Unmarshal([]byte(value), &labels); err != nil {
+		return nil, fmt.Errorf("invalid -labels JSON array: %w", err)
+	}
+	return labels, nil
+}
+
 // resolveBump decides between label-driven and manual bumps. The flags are
 // tracked by presence, so an explicitly empty label list still reports the
 // missing-label error instead of "no mode provided".
@@ -155,7 +170,7 @@ func resolveBump(labels []string, labelsSet bool, bump string, bumpSet bool) (st
 }
 
 func main() {
-	labels := flag.String("labels", "", "comma-separated release labels from a merged pull request")
+	labels := flag.String("labels", "", "JSON array of release labels from a merged pull request")
 	bump := flag.String("bump", "", "explicit bump for a manual release: major, minor or patch")
 	tags := flag.String("tags", "", "comma-separated existing tags")
 	flag.Parse()
@@ -170,7 +185,12 @@ func main() {
 		}
 	})
 
-	bumpValue, err := resolveBump(splitList(*labels), labelsSet, *bump, bumpSet)
+	labelList, err := parseLabels(*labels)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "release-version: %v\n", err)
+		os.Exit(1)
+	}
+	bumpValue, err := resolveBump(labelList, labelsSet, *bump, bumpSet)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "release-version: %v\n", err)
 		os.Exit(1)
