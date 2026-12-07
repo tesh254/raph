@@ -77,7 +77,7 @@ Merge flow:
 
 Recovery:
 
-- Labels cannot be changed after the fact by re-running the workflow: GitHub replays the original event payload. Use the manual dispatch with the intended bump instead
+- Labels cannot be changed after the fact by re-running the workflow: GitHub replays the original event payload. Use the manual dispatch with the intended bump instead; it tags the current `main` HEAD, so run it only when that commit should be released
 - Re-run `version-tag` for a release that failed after tagging; a tag already pointing at the merge commit is reused
 - Re-run `release.yml` with the tag when tagging succeeded but publishing failed
 - Published immutable releases cannot be replaced; ship a patch release for a broken one

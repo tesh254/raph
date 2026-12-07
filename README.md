@@ -395,7 +395,7 @@ Tags created by GitHub Actions do not start a second workflow run, which is why 
 ### Release recovery
 
 - Tag created but the release failed: re-run `release.yml` for that tag (`gh workflow run release.yml -f tag=vX.Y.Z`).
-- Merged pull request without a release label: run the manual dispatch with the intended bump (`gh workflow run version-tag.yml -f bump=patch`). Re-running the original run does not re-read labels, and a dispatch from `main` is skipped when `main` is already released.
+- Merged pull request without a release label: run the manual dispatch with the intended bump (`gh workflow run version-tag.yml -f bump=patch`). It tags the current `main` HEAD, so later unreleased merges are included in that release. Re-running the original run does not re-read labels, and a dispatch from `main` is skipped when `main` is already released.
 - Broken or partial release: immutable published releases cannot be modified. Delete the release and tag only when the release is not immutable, then re-run; otherwise ship a `release:patch`.
 - `version-tag.yml` has a `dry_run` input on manual dispatch that prints the computed tag without tagging or releasing.
 
