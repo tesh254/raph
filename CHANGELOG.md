@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Select release versions from `release:major`, `release:minor` or `release:patch` labels on merged pull requests instead of conventional commit messages. A merged pull request without exactly one release label fails the release workflow, and direct pushes to `main` no longer release automatically; the manual dispatch and manual tag push remain as recovery paths.
 - Port the OpenCode workflow plugin to the v2 server API and preserve locally modified plugin files during setup. The plugin requires OpenCode v2; OpenCode v1 cannot load it. A plugin conflict is reported for that agent only; the other agents are still configured.
 - Add a Herdr panel to browse and manage memories, handoffs, and synchronized repositories, and send saved context to an idle agent in the same space.
 - Honor the shared `--format` resolution (explicit flag, `RAPH_FORMAT`/`RAPH_JSON`, or piped stdout) for `raph sync --status` JSON output; the default terminal output stays text.

@@ -49,46 +49,39 @@ Examples:
 
 ## Release Flow
 
-- Merges to `main` trigger `.github/workflows/version-tag.yml`
-- Workflow computes next semantic version and pushes tag
-- The same workflow then calls `.github/workflows/release.yml` so action-created tags still publish a release
+- Merged pull requests to `main` trigger `.github/workflows/version-tag.yml`
+- The merged pull request must have exactly one of `release:major`, `release:minor` or `release:patch`; the workflow fails when the label is missing or ambiguous
+- The workflow computes the next semantic version from existing tags, tags the merge commit, and calls `.github/workflows/release.yml` in the same serialized run
+- Direct pushes to `main` do not release; use the manual dispatch with an explicit bump or push a tag manually
 - Manual tag pushes still trigger `.github/workflows/release.yml`
 - GoReleaser publishes release artifacts and syncs cask metadata to `tesh254/homebrew-raph`
 - `HOMEBREW_TAP_GITHUB_TOKEN` must have write access to both `tesh254/raph` and `tesh254/homebrew-raph`
 
 ## Changelog And Tags
 
-Release tags follow semantic versioning in the form `vMAJOR.MINOR.PATCH`.
+Release tags follow semantic versioning in the form `vMAJOR.MINOR.PATCH`. The next version comes from the release label on the merged pull request, not from commit messages:
 
-Tag bumps come from conventional commits since the previous release tag:
+- `release:major` -> major bump
+- `release:minor` -> minor bump
+- `release:patch` -> patch bump
 
-- `BREAKING CHANGE` in commit body, or `type!:` in subject -> major bump
-- `feat:` -> minor bump
-- `fix:`, `perf:`, or `refactor:` -> patch bump
-- anything else -> patch bump
-
-Examples:
-
-- `feat(cli): add update progress output` -> `v0.2.0` if previous release was `v0.1.2`
-- `fix(release): remove failing permission check` -> `v0.1.3`
-- `refactor(core)!: change release archive layout` -> `v1.0.0`
+Exactly one label is required. Missing or conflicting labels fail the workflow; fix the labels and re-run it. Conventional commit messages are still expected because GoReleaser filters changelog entries by type, but they no longer select the version.
 
 Merge flow:
 
-1. Merge to `main`
-2. `version-tag` computes next tag from commit messages
-3. `version-tag` pushes that tag
-4. `version-tag` dispatches `release.yml`
-5. `release.yml` publishes GitHub Release and updates `tesh254/homebrew-raph`
+1. Merge the labeled pull request to `main`
+2. `version-tag` selects the next tag from the label and existing tags
+3. `version-tag` tags the merge commit
+4. `version-tag` calls `release.yml`
+5. `release.yml` publishes the GitHub Release and updates `tesh254/homebrew-raph`
 
-Manual release tag creation still works when needed:
+Recovery:
 
-```sh
-git tag v0.1.0
-git push origin v0.1.0
-```
+- Re-run `version-tag` after fixing labels; a tag already pointing at the merge commit is reused
+- Re-run `release.yml` with the tag when tagging succeeded but publishing failed
+- Published immutable releases cannot be replaced; ship a patch release for a broken one
 
-Manual tags still work:
+Manual tag creation still works when needed:
 
 ```sh
 git tag v0.1.0

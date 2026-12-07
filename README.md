@@ -369,25 +369,37 @@ The release workflow also requires these repository secrets:
 
 `HOMEBREW_TAP_GITHUB_TOKEN` must be token for `tesh254` with write access to both `tesh254/raph` and `tesh254/homebrew-raph`, because GoReleaser creates release assets in source repo and updates cask in dedicated tap repo during same run.
 
-Merges to `main` now auto-create and push a semantic version tag through `.github/workflows/version-tag.yml`.
+Releases are cut from merged pull requests by `.github/workflows/version-tag.yml`. A pull request merged into `main` must carry exactly one release label:
 
-Bump rules follow conventional commits across commits since the previous tag:
+- `release:major` -> next major version
+- `release:minor` -> next minor version
+- `release:patch` -> next patch version
 
-- `BREAKING CHANGE` or `type!:` -> major
-- `feat:` -> minor
-- `fix:`, `perf:`, or `refactor:` -> patch
-- anything else falls back to patch so merged work still ships
+The workflow reads the label from the merged pull request (not from commit messages), computes the next `vMAJOR.MINOR.PATCH` from all existing semantic version tags, tags the commit that actually landed on `main`, and calls `.github/workflows/release.yml` in the same run. Releases run one at a time, so concurrent merges queue instead of computing the same tag.
 
-`.github/workflows/version-tag.yml` now calls `.github/workflows/release.yml` immediately after pushing the tag, because tags created by GitHub Actions do not start a second workflow run on their own. Direct manual tag pushes still trigger `.github/workflows/release.yml`.
+A merged pull request with no release label, or with more than one, fails the workflow. Add or remove labels and re-run it; a tag that already points at the merge commit is reused. Closed unmerged pull requests do nothing.
 
-`.github/workflows/release.yml` validates generated tag, requires immutable releases, runs tests, signs `checksums.txt`, publishes release archives, generates GitHub artifact attestations, and syncs `Casks/raph.rb` to `tesh254/homebrew-raph` with updated version and checksum values.
+Direct pushes to `main` do not release. Use the manual dispatch with an explicit bump, or push a tag manually:
 
-Manual tags still work when needed:
+```sh
+gh workflow run version-tag.yml -f bump=patch
+```
 
 ```sh
 git tag v0.1.0
 git push origin v0.1.0
 ```
+
+Tags created by GitHub Actions do not start a second workflow run, which is why `version-tag.yml` calls `release.yml` itself. Manual tag pushes still trigger `.github/workflows/release.yml` directly.
+
+### Release recovery
+
+- Tag created but the release failed: re-run `release.yml` for that tag (`gh workflow run release.yml -f tag=vX.Y.Z`).
+- Merged pull request without a release label: add exactly one label and re-run `version-tag.yml`. If a newer release already contains the merge, the workflow skips it as already released.
+- Broken or partial release: immutable published releases cannot be modified. Delete the release and tag only when the release is not immutable, then re-run; otherwise ship a `release:patch`.
+- `version-tag.yml` has a `dry_run` input on manual dispatch that prints the computed tag without tagging or releasing.
+
+`.github/workflows/release.yml` validates the tag, runs tests, signs `checksums.txt`, publishes release archives, generates and verifies GitHub artifact attestations, and syncs `Casks/raph.rb` to `tesh254/homebrew-raph` with updated version and checksum values.
 
 Validate release config locally:
 

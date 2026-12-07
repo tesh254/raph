@@ -1,99 +1,161 @@
 name: version-tag
 
 on:
-  push:
+  pull_request:
+    types:
+      - closed
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Semantic version bump to release
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+      dry_run:
+        description: Compute the next version without tagging or releasing
+        required: false
+        type: boolean
+        default: false
 
-permissions:
-  contents: write
-
+# Releases are serialized: a second merged pull request waits for the first
+# tag and release to finish before it computes its own version.
 concurrency:
-  group: version-tag-main
+  group: release
   cancel-in-progress: false
 
 jobs:
   tag:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+    permissions:
+      contents: write
     outputs:
-      next_tag: ${{ steps.semver.outputs.next_tag }}
+      tag: ${{ steps.select.outputs.tag }}
+      publish: ${{ steps.select.outputs.publish }}
     steps:
-      - name: Checkout
+      - name: Checkout merged commit
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           fetch-depth: 0
+          # The commit that actually landed on main, not the PR head or the
+          # test-merge ref, which do not exist on main after squash/rebase.
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.sha }}
 
-      - name: Configure git identity
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-      - name: Determine next semantic version
-        id: semver
-        shell: bash
+      - name: Validate target commit
+        id: target
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
           set -euo pipefail
-
-          last_tag="$(git tag -l 'v*' --sort=-v:refname | head -n1)"
-          if [[ -n "$last_tag" ]]; then
-            range="${last_tag}..HEAD"
-            current="${last_tag#v}"
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            target="$MERGE_SHA"
           else
-            range="HEAD"
-            current="0.0.0"
+            target="$(git rev-parse HEAD)"
+          fi
+          if [[ -z "$target" ]]; then
+            echo "::error::No merge commit is available for this event."
+            exit 1
+          fi
+          git fetch --quiet origin main
+          if ! git merge-base --is-ancestor "$target" origin/main; then
+            echo "::error::$target is not on main; refusing to release it."
+            exit 1
+          fi
+          echo "sha=$target" >> "$GITHUB_OUTPUT"
+          echo "target commit: $target"
+
+      - name: Set up Go
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Select release tag
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          MANUAL_BUMP: ${{ inputs.bump }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          publish=true
+          semver_tags() {
+            git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V
+          }
+          latest="$(semver_tags | tail -n1 || true)"
+          existing="$(git tag --points-at "$TARGET_SHA" --list 'v*' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1 || true)"
+
+          if [[ -n "$latest" && "$latest" != "$existing" ]] \
+            && git merge-base --is-ancestor "$TARGET_SHA" "$latest"; then
+            # The merged work is already part of a newer release. Re-running an
+            # old merge after later releases must not tag an older commit.
+            echo "::notice::$TARGET_SHA is already contained in $latest; nothing to release."
+            publish=false
+            tag="${existing:-$latest}"
+          elif [[ -n "$existing" ]]; then
+            # Retry of a run that already tagged this merge commit: reuse the
+            # tag instead of computing the next version again.
+            echo "::notice::$TARGET_SHA is already tagged $existing; reusing it."
+            tag="$existing"
+          else
+            tags="$(git tag --list 'v*' | paste -sd, -)"
+            if [[ "$EVENT_NAME" == "pull_request" ]]; then
+              tag="$(go run ./tools/release-version -labels "$PR_LABELS" -tags "$tags")"
+            else
+              tag="$(go run ./tools/release-version -bump "$MANUAL_BUMP" -tags "$tags")"
+            fi
           fi
 
-          mapfile -t commits < <(git log "$range" --pretty=%s%n%b)
-          commit_text="$(printf '%s\n' "${commits[@]}")"
-
-          bump="patch"
-          if grep -Eq 'BREAKING CHANGE|^[^[:space:]].*!:' <<<"$commit_text"; then
-            bump="major"
-          elif grep -Eq '^feat(\(.+\))?:' <<<"$commit_text"; then
-            bump="minor"
-          elif grep -Eq '^(fix|perf|refactor)(\(.+\))?:' <<<"$commit_text"; then
-            bump="patch"
+          if [[ "$publish" == "true" ]] && gh release view "$tag" >/dev/null 2>&1; then
+            echo "::notice::Release $tag already exists; not publishing again. Verify it with scripts/verify-release.sh."
+            publish=false
+          fi
+          if [[ "$publish" == "true" && "${DRY_RUN:-false}" == "true" ]]; then
+            echo "::notice::Dry run: would tag $TARGET_SHA as $tag and publish the release."
+            publish=false
           fi
 
-          IFS='.' read -r major minor patch <<<"$current"
-          case "$bump" in
-            major)
-              major=$((major + 1))
-              minor=0
-              patch=0
-              ;;
-            minor)
-              minor=$((minor + 1))
-              patch=0
-              ;;
-            patch)
-              patch=$((patch + 1))
-              ;;
-          esac
-
-          next="v${major}.${minor}.${patch}"
-          echo "last_tag=${last_tag}" >> "$GITHUB_OUTPUT"
-          echo "next_tag=${next}" >> "$GITHUB_OUTPUT"
-          echo "bump=${bump}" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "selected tag: $tag (publish: $publish)"
 
       - name: Create and push tag
+        if: steps.select.outputs.publish == 'true'
         env:
-          NEXT_TAG: ${{ steps.semver.outputs.next_tag }}
-          LAST_TAG: ${{ steps.semver.outputs.last_tag }}
-          BUMP: ${{ steps.semver.outputs.bump }}
+          TAG: ${{ steps.select.outputs.tag }}
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
         run: |
           set -euo pipefail
-          if gh release view "$NEXT_TAG" >/dev/null 2>&1; then
-            echo "Release $NEXT_TAG already exists"
-            exit 1
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            if [[ "$(git rev-list -n1 "$TAG")" != "$TARGET_SHA" ]]; then
+              echo "::error::Tag $TAG already exists on another commit."
+              exit 1
+            fi
+          else
+            git tag -a "$TAG" -m "release: $TAG" "$TARGET_SHA"
+            git push origin "$TAG"
           fi
-          if gh api "repos/${GITHUB_REPOSITORY}/tags?per_page=100" --jq '.[].name' | grep -Fxq "$NEXT_TAG"; then
-            echo "Tag $NEXT_TAG already exists"
-            exit 1
-          fi
-          git tag -a "$NEXT_TAG" -m "release: $NEXT_TAG"
-          git push origin "$NEXT_TAG"
-          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" -f tag="$NEXT_TAG"
-          echo "Created $NEXT_TAG from ${LAST_TAG:-initial release} using $BUMP bump"
+
+  publish:
+    needs: tag
+    if: needs.tag.outputs.publish == 'true'
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    secrets: inherit
