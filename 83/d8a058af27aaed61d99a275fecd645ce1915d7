@@ -1,0 +1,35 @@
+cmd/raph/main.go
+  s_443b8ea00858d8::t_dbfb76a76c0c74 1920
+CONTRIBUTING.md
+  s_443b8ea00858d8::t_423ceace905b1c 58
+internal/signing/signing.go
+  s_443b8ea00858d8::t_dbfb76a76c0c74 62-74
+README.md
+  s_443b8ea00858d8::t_423ceace905b1c 402-404
+  s_443b8ea00858d8::t_718a0616d2aaeb 413,417-421
+docs/release-signing-recovery.md
+  s_443b8ea00858d8::t_423ceace905b1c 1-18
+.github/workflows/release.yml
+  s_443b8ea00858d8::t_dbfb76a76c0c74 88-99
+CHANGELOG.md
+  s_443b8ea00858d8::t_b9aaeb4a6d42e1 5-6
+internal/signing/signing_test.go
+  s_443b8ea00858d8::t_48da9b2015b44c 50-55
+  s_443b8ea00858d8::t_d0090a2f1d4b32 6,12-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "83d8a058af27aaed61d99a275fecd645ce1915d7",
+  "prompts": {},
+  "sessions": {
+    "s_443b8ea00858d8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29950-ecb3-7f31-93e4-a2e59520cc5c",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "tesh254 <ewachira254@gmail.com>"
+    }
+  }
+}
