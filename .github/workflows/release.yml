@@ -85,6 +85,18 @@ jobs:
           test -n "$RAPH_MINISIGN_PASSWORD"
           test -n "$HOMEBREW_TAP_GITHUB_TOKEN"
 
+      - name: Verify release signing key before publication
+        env:
+          RAPH_MINISIGN_PRIVATE_KEY: ${{ secrets.RAPH_MINISIGN_PRIVATE_KEY }}
+          RAPH_MINISIGN_PASSWORD: ${{ secrets.RAPH_MINISIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          probe_dir="$(mktemp -d "${RUNNER_TEMP}/raph-signing-check.XXXXXX")"
+          trap 'rm -rf "$probe_dir"' EXIT
+          printf '%s\n' 'raph release signing preflight' > "$probe_dir/probe.txt"
+          go run ./cmd/raph release sign --artifact "$probe_dir/probe.txt" --signature "$probe_dir/probe.txt.minisig"
+          go run ./cmd/raph release verify-signature --artifact "$probe_dir/probe.txt" --signature "$probe_dir/probe.txt.minisig"
+
       - name: Release
         uses: goreleaser/goreleaser-action@5daf1e915a5f0af01ddbcd89a43b8061ff4f1a89 # v7
         with:

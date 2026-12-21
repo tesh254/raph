@@ -55,6 +55,7 @@ Examples:
 - Direct pushes to `main` do not release; use the manual dispatch with an explicit bump or push a tag manually
 - Manual tag pushes still trigger `.github/workflows/release.yml`
 - GoReleaser publishes release artifacts and syncs cask metadata to `tesh254/homebrew-raph`
+- Before publishing, the release workflow signs and verifies a disposable probe with the same bundled public key used by the updater; a mismatch must fail the job
 - `HOMEBREW_TAP_GITHUB_TOKEN` must have write access to both `tesh254/raph` and `tesh254/homebrew-raph`
 
 ## Changelog And Tags

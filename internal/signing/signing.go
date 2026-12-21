@@ -59,6 +59,19 @@ func SignMessage(privateKey minisign.PrivateKey, message []byte, trustedComment 
 	return minisign.SignWithComments(privateKey, message, trustedComment, "signature from raph release pipeline"), nil
 }
 
+// SignTrustedMessage refuses to produce a release signature unless the key
+// used to create it matches the public key already trusted by Raph updates.
+func SignTrustedMessage(privateKey minisign.PrivateKey, message []byte, trustedComment string) ([]byte, error) {
+	signature, err := SignMessage(privateKey, message, trustedComment)
+	if err != nil {
+		return nil, err
+	}
+	if err := VerifyTrustedMessage(message, signature); err != nil {
+		return nil, fmt.Errorf("signing key does not match the bundled release public key: %w", err)
+	}
+	return signature, nil
+}
+
 func VerifyMessage(publicKey minisign.PublicKey, message []byte, signature []byte) error {
 	if !minisign.Verify(publicKey, message, signature) {
 		return fmt.Errorf("minisign verification failed")

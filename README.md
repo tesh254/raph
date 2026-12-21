@@ -399,7 +399,9 @@ Tags created by GitHub Actions do not start a second workflow run, which is why 
 - Broken or partial release: immutable published releases cannot be modified. Delete the release and tag only when the release is not immutable, then re-run; otherwise ship a `release:patch`.
 - `version-tag.yml` has a `dry_run` input on manual dispatch that prints the computed tag without tagging or releasing.
 
-`.github/workflows/release.yml` validates the tag, runs tests, signs `checksums.txt`, publishes release archives, generates and verifies GitHub artifact attestations, and syncs `Casks/raph.rb` to `tesh254/homebrew-raph` with updated version and checksum values.
+For a release signed with the wrong key, follow [release signing recovery](docs/release-signing-recovery.md). A new binary cannot change the key trusted by already installed updaters; do not replace the trusted key as a shortcut.
+
+`.github/workflows/release.yml` validates the tag, runs tests, checks that the signing key matches the bundled public key before publication, signs `checksums.txt`, publishes release archives, generates and verifies GitHub artifact attestations, and syncs `Casks/raph.rb` to `tesh254/homebrew-raph` with updated version and checksum values.
 
 Validate release config locally:
 
@@ -408,12 +410,15 @@ goreleaser check
 goreleaser release --snapshot --clean
 ```
 
-Verify a published release with GitHub CLI:
+Verify a published release with the bundled key and GitHub artifact attestations:
 
 ```sh
-gh release verify v0.1.1
 gh release download v0.1.1 --pattern 'raph_linux_amd64.tar.gz' --pattern 'checksums.txt' --pattern 'checksums.txt.minisig'
-./scripts/verify-release.sh v0.1.1 ./raph_linux_amd64.tar.gz ./checksums.txt ./checksums.txt.minisig
+raph release verify-signature --artifact ./checksums.txt --signature ./checksums.txt.minisig
+grep '  raph_linux_amd64.tar.gz$' checksums.txt | shasum -a 256 -c -
+gh attestation verify ./raph_linux_amd64.tar.gz --repo tesh254/raph
+gh attestation verify ./checksums.txt --repo tesh254/raph
+gh attestation verify ./checksums.txt.minisig --repo tesh254/raph
 ```
 
 ## Release artifacts
