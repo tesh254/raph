@@ -1917,7 +1917,7 @@ func newReleaseCmd() *cobra.Command {
 				return fmt.Errorf("read artifact: %w", err)
 			}
 			verbose.Printf("signing artifact size=%d", len(artifact))
-			signature, err := signing.SignMessage(privateKey, artifact, "raph release artifact")
+			signature, err := signing.SignTrustedMessage(privateKey, artifact, "raph release artifact")
 			if err != nil {
 				return err
 			}
