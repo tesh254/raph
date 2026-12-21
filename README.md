@@ -414,7 +414,7 @@ Verify a published release with the bundled key and GitHub artifact attestations
 
 ```sh
 gh release download v0.1.1 --pattern 'raph_linux_amd64.tar.gz' --pattern 'checksums.txt' --pattern 'checksums.txt.minisig'
-go run ./cmd/raph release verify-signature --artifact ./checksums.txt --signature ./checksums.txt.minisig
+raph release verify-signature --artifact ./checksums.txt --signature ./checksums.txt.minisig
 grep '  raph_linux_amd64.tar.gz$' checksums.txt | shasum -a 256 -c -
 gh attestation verify ./raph_linux_amd64.tar.gz --repo tesh254/raph
 gh attestation verify ./checksums.txt --repo tesh254/raph
